@@ -49,3 +49,5 @@ $RECYCLE.BIN/
 *.bak
 logs/
 crash-reports/
+
+.private/
