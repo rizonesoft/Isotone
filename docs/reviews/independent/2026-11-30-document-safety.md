@@ -1096,3 +1096,41 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 26: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T15:05:13Z
+- Candidate: f6bdfb30b99c6c6c27ddd77107463a95e3b15edc
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: 0b6320e52710cb0c
+
+### adversarial: needs-attention
+
+1. **P2** `docs/dev/document-safety.md:116` leaves recovery undefined if the target name becomes occupied during restoration. **Path:** After a crash leaves the original at `backup_name`, a sync client recreates `target_name` between recovery’s open and its restore rename. **Evidence:** traced. Line 104 dispatches `Absent` to the restore branch. Line 116 requires a non-replacing rename, followed by a directory flush and journal retirement. The rename correctly refuses the collision, but the branch gives no disposition for that result. Specify that recovery keeps the backup and reopens the target for classification before deciding whether to retire the journal. The same race applies when line 124 dispatches with a verified backup handle already held.
+
+### consistency: approve
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+2. **P2** `docs/dev/document-safety.md:111` still says “no Backup Verification or Target Identity Verification needed.” **Path:** Recovery reads a `TempWritten` journal after a crash before Step 5, when the original still occupies `target_name` and no backup has been created. **Evidence:** traced. Line 85 makes the backup verifier’s direct open the source of the `Absent` verdict, and line 104 forbids a separate existence probe. Line 111 tells the implementer to skip the operation that establishes its branch condition. Make this branch consume Backup Verification’s `Absent` result and state that only Target Identity Verification can be skipped.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P2  
+OVERALL: needs-attention
