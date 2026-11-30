@@ -1058,3 +1058,41 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 25: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T15:01:46Z
+- Candidate: 20fe901bea4c506aed04fbf1e4a9a0777b82b51f
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: bac51b88af6120f3
+
+### adversarial: needs-attention
+
+1. **P2** `docs/dev/document-safety.md:90` leaves recovery undefined when the target disappears between the existence check and the open. **Path:** After a crash, a user deletes the weaker target while recovery is starting, an action the contract explicitly supports. **Evidence:** Traced. At line 118, let the `PreviousMovedAside` handler observe an existing target, then delete it before item 4 opens it. The open returns `FILE_NOT_FOUND`, which line 90 explicitly excludes from `Blocked` and assigns no other verdict. The handler has already passed the restore branch at line 116. Specify that a missing result from the actual open dispatches to the absent-target handler, retaining its non-replacing rename.
+
+### consistency: needs-attention
+
+2. **P2** `docs/dev/document-safety.md:104` requires an inaccurate warning for some `PendingIncomplete` results. **Path:** After an interrupted save, a user moves the backup out of the directory while the target still lacks a required protection. **Evidence:** Traced. Line 95 returns `PendingIncomplete` for a missing backup. Line 104 then requires an exact failure reason drawn from `currently open`, `access denied`, or `I/O error`. None describes the observed condition. The same conflict applies to `ContractChanged`. Carry the backup’s observed status into the warning and reserve the three I/O reasons for `Blocked`.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
