@@ -1208,3 +1208,39 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 29: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T15:12:16Z
+- Candidate: 64b9268b4f7d6ceef137710db327381a216b0fc5
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 25
+- Digest: a3fbb320910c1895
+
+### adversarial: approve
+
+### consistency: approve
+
+### integration: approve
+
+### quality: needs-attention
+
+1. **P3** `docs/dev/document-safety.md:111` overstates what the file ID proves when it says “Step 5 never ran.” To reproduce, interrupt a local NTFS save after Step 5 moves the original to `backup_name` but before the journal advances from `TempWritten`. Move the backup back to `target_name` before recovery. The backup name is absent and the volume and file IDs match, yet Step 5 did run. Describe the observable condition as “the original record is currently at `target_name`.” The retirement decision can stay as written.
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: clean  
+LENS consistency: clean  
+LENS integration: clean  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P3  
+OVERALL: needs-attention
