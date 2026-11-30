@@ -748,3 +748,43 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 17: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:32:01Z
+- Candidate: 9cc0c74d70ba10aa54165dcce5207bcc3c5129fb
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 29
+- Digest: ee81065e9cacbcbe
+
+### adversarial: needs-attention
+
+1. **P1. An in-place edit can retire the journal while the same file still lacks its protections.** Path: Isotone crashes after installing the new revision but before applying the previous file’s restrictive DACL. Another editor writes to the primary stream in place before recovery runs. Evidence: traced through `docs/dev/document-safety.md:96` and `:117`. The volume and file ID still match, but the changed SHA-256 classifies the file as `newcomer_at_target`. Recovery retires the journal, leaving the same file accessible under the weaker DACL. Give a same-record content change its own outcome that preserves the edit and keeps the protection warning pending.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. First-save recovery has no failure transition for inherited-protection verification in `Committed`.** Path: A first save crashes after publishing `Committed`. On restart the target matches the authenticated checkpoint, but inherited-protection verification fails again. Evidence: traced at `docs/dev/document-safety.md:114`. `ResumableCommit` leads to “verify inherited folder protection on `target_name`, flush, and retire the journal.” The `Busy` and `Mismatch` branches handle the earlier identity check. Only the sibling `RollingBack` handler at `:120` defines what to do when protection verification itself fails. Require successful verification before retirement and retain the journal with a warning on failure.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+3. **P1. The journal can lag the commit rename, causing recovery to abandon a weaker revision.** Path: Power fails after Step 6 installs the new file but before `Committed` becomes durable. A sync client adds a named stream before restart. The new file still has its original primary bytes and file ID, and Step 7 has not applied the displaced document’s protections. Evidence: traced through `docs/dev/document-safety.md:109` and `:111`. Recovery dispatches from `PreviousMovedAside`, identifies `metadata_diverged`, reports the files, and retires the journal. The pending rule at `:96` covers only `Committed` and `RollingBack`. The governing rule at `docs/specs/2026-10-22-native-stack-design.md:94` requires retention until the protection completes or the user deletes the weaker file. Apply that rule when the live file proves the rename completed, including the equivalent `TempWritten` branch at `docs/dev/document-safety.md:107`.
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: clean  
+HIGHEST: P1  
+OVERALL: needs-attention
