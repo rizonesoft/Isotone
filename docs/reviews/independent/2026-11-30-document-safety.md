@@ -116,3 +116,51 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 3: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:30:09Z
+- Candidate: d30075d8aba200823748dfd9a84038ec44e22c14
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 37
+- Digest: 0bca839c38b32ca9
+
+### adversarial: needs-attention
+
+1. **P1. Recovery trusts a journal to supply its own proof of ownership.** `docs/dev/document-safety.md:76`. **Path:** A user opens a shared project folder containing a fabricated journal and a sibling file named to match the backup convention. **Evidence:** traced lines 75, 76 and 89. The journal supplies the expected hash and may leave `prev_file_id_128` empty. With the target name absent, recovery accepts the sibling and renames it to the document name. Directory confinement limits where the operation happens, but nothing establishes that Isotone initiated the save. Require an independently trusted transaction record before an automatic rename or protection change. Uncorroborated journals can still be reported.
+
+### consistency: needs-attention
+
+2. **P2. The writer can produce a journal that admission rejects.** `docs/dev/document-safety.md:75`. **Path:** A user saves a document named `draft..final.stilus` and the process stops after moving the original aside. **Evidence:** traced lines 33, 38, 75 and 89. Step 0 embeds the valid target filename in the journal and sibling names. The admission rule says “no `..`”, so a literal implementation rejects the journal before recovery can restore the original. Specify rejection of the `..` path component while allowing consecutive dots inside a bare filename.
+
+### integration: needs-attention
+
+3. **P1. A full disk can prevent the protection rollback from starting.** `docs/dev/document-safety.md:40`. **Path:** An existing-document save reaches Step 7 and runs out of space while copying a required named stream. **Evidence:** traced lines 39, 40 and 93. Step 7 requires a newly staged, flushed `RollingBack` journal before moving either held file. If that publication also fails, the protocol gives the caller no outcome and leaves the incompletely protected revision at the target name. The write-independent rollback at line 39 applies only before Step 7. Define a durable transition that can enter rollback even when no further journal allocation succeeds.
+
+4. **P2. A rollback conflict returns a path to new data that was already deleted.** `docs/dev/document-safety.md:40`. **Path:** A sync client occupies the target name between moving the failed revision aside and restoring the original. **Evidence:** traced lines 39 and 40. Step 7 marks the new revision delete-on-close and closes its handle *before* attempting restoration. It then returns `ConflictTargetOccupied`, whose contract names a `new_data_path` for the caller. Give this rollback outcome its actual surviving paths so the UI does not offer a missing revision.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+5. **P1. Recovery mistakes its own partially applied metadata for a replacement file and abandons protection repair.** `docs/dev/document-safety.md:77`. **Path:** A save copies the original creation time to the committed file, then the process dies before applying a required named stream such as Mark of the Web. **Evidence:** traced lines 36, 40, 77 and 93. The journal still says `Committed`. The file retains its recorded volume and file ID, but Step 7 itself changed its creation time. Recovery compares it with the temporary file’s original creation time, fails identity verification and retires the journal. The required stream can remain missing permanently. The governing proof explicitly requires recovery to finish this transfer (`docs/specs/2026-10-22-native-stack-design.md:95`). Identity verification must account for metadata changes the protocol itself makes.
+
+6. **P1. An equal-content newcomer still hides the displaced original from the recovery report.** `docs/dev/document-safety.md:86`. **Path:** Step 5 moves the original aside, the process dies before publishing `PreviousMovedAside`, and a sync client restores the new revision’s bytes under a different file ID. **Evidence:** traced lines 84 through 87. The occupied target fails line 85’s identity check but also fails line 86’s *different digest* condition. The fallback assumes the backup is absent, although it exists. Recovery therefore has no branch that reports the displaced original on this path. Use the failed committed-file identity check to select the newcomer branch, as line 91 already does.
+
+### docs-drift: needs-attention
+
+7. **P2. The recovery instructions still promise a temporary file for every persisted conflict.** `docs/dev/document-safety.md:102`. The sentence “list `backup_name` (if `!is_first_save`), `target_name`, and `temp_name` for the user” is false for the new Step 7 conflict producer. **Path:** The app restarts after Step 7 publishes `ConflictTargetOccupied` during a failed restoration. **Evidence:** traced lines 40 and 102. Step 7 has already deleted the temporary file. Recovery must report which versions actually survived and distinguish this case from the Step 6 conflict that preserves all three.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
