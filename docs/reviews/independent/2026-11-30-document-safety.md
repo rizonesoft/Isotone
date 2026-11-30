@@ -660,3 +660,49 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 15: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:24:16Z
+- Candidate: de10abff5459d4b93699e16986c3f7cdd269dad6
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 35
+- Digest: e80a6abca7b19946
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can overwrite an external edit to a named stream.** Path: Step 7 copies a stream and the app crashes before publishing its post-flush checkpoint. Before restart, another program truncates that stream, leaving its first half intact. Evidence: traced at `docs/dev/document-safety.md:95`. The remaining bytes match a strict prefix of the backup stream, and omitting the stream yields the baseline digest. Both checks pass, so recovery restores bytes the other program removed. The journal authenticates the intended write, but the prefix cannot establish who last wrote it. Recovery needs to preserve the ambiguous edit.
+
+### consistency: needs-attention
+
+2. **P2. Two applicable rules give opposite instructions for retiring the same journal.** Path: Interrupt rollback with the new revision still at `target_name`, then let a sync client change the backup’s metadata before restart. Evidence: traced at `docs/dev/document-safety.md:99` and `docs/dev/document-safety.md:121`. The global `ContractChanged` rule explicitly includes `RollingBack` and retires the journal without opening the target. The state-specific rule inspects the target and retains the journal while the weaker revision remains there. An implementer following the global rule loses the retry record.
+
+### integration: needs-attention
+
+3. **P1. A crash can strand an unprotected document copy under the new rollback filename.** Path: During Step 7 rollback, terminate the process after the rename to `<target_name>.<32-hex>.isotone-rollback` succeeds and before delete-on-close is set. Evidence: traced at `docs/dev/document-safety.md:40` and `docs/dev/document-safety.md:119` through `:120`. The random name is chosen after journal publication. Absent-target recovery checks the recorded `temp_name`, restores the backup when applicable, and retires the journal. It can finish without identifying or reporting the weaker copy. The rollback filename and its recovery disposition need to survive that crash window.
+
+### quality: approve
+
+### optimization: needs-attention
+
+4. **P3. The checkpoint budget has no corresponding acceptance check.** `docs/dev/document-safety.md:40` attributes a `< 1 ms` digest budget for up to 64 streams to `D01 T19 §2`. The cited section at `todo/01-core/TODO-19-foundation-document-safety.md:81` contains no such threshold. Reproduce with `rg -n '1 ms|64 streams' todo/01-core/TODO-19-foundation-document-safety.md`, which returned no matches. The candidate establishes neither a measurement nor a missed latency target.
+
+### source-defect: needs-attention
+
+5. **P1. Releasing a blocking handle never advances `RollingBack` recovery.** Path: A protection operation hits a sharing violation, the app publishes `RollingBack`, and it exits before moving the committed file. Release the competing handle, then restart twice with the files unchanged. Evidence: traced at `docs/dev/document-safety.md:118` through `:121`. Each pass identifies the same file, warns, and leaves it untouched. Neither branch retries protection or verifies that protection has since succeeded. The governing spec requires recovery to complete once the handle is released (`docs/specs/2026-10-22-native-stack-design.md:88`). Retaining the record fixes the one-time warning but leaves the weaker file pending indefinitely.
+
+### docs-drift: needs-attention
+
+6. **P2. The global recovery instructions still describe the superseded retirement behavior.** Path: A recovery implementer follows the shared dispatch rules for a present target and a mismatched backup. Evidence: traced at `docs/dev/document-safety.md:99`. The stale sentence says recovery “stops immediately without opening `target_name`” and “retires the journal.” Line 121 now requires inspecting the target and keeping `RollingBack` pending when the target is the unverified new revision, including when the backup mismatches. Line 99 needs an explicit `RollingBack` exception.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: findings  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
