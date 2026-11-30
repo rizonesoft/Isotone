@@ -518,3 +518,53 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 12: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:12:32Z
+- Candidate: 6c6d4d9088859a23d84234de009253bcb0f37ba5
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 39
+- Digest: 21bb2184835a02eb
+
+### adversarial: needs-attention
+
+1. **P1. A security change after verification can still be overwritten.** `docs/dev/document-safety.md:107`  
+   **Path:** Recovery verifies an interrupted save. Before it copies the backup’s DACL, the user tightens the committed target’s DACL.  
+   **Evidence:** traced. Line 85 samples the target digest and `ChangeTime` under a handle with read-only sharing. Line 107 then authorizes a separate metadata write through that handle. The governing spec at `docs/specs/2026-10-22-native-stack-design.md:88` explicitly says sharing does not exclude attribute changes. An ACL edit between the sample and the write escapes both checks, and recovery can replace the tighter DACL with the older one.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. First-save rollback can retire the journal without reporting the surviving target.** `docs/dev/document-safety.md:110`  
+   **Path:** First-save protection verification fails, `RollingBack` becomes durable, and the process dies before moving the new file off `target_name`. The user changes that file’s security before restarting.  
+   **Evidence:** traced. Line 88 returns `Mismatch` and requires recovery to report the surviving target. Line 110 consumes that result through its “otherwise” branch, which lists only `temp_name` and retires the journal. At this interruption point the rename already consumed `temp_name`, so the user can receive no path to the file whose protection failed verification.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+3. **P1. A crash partway through Step 7 can permanently abandon required protection.** `docs/dev/document-safety.md:88`  
+   **Path:** An overwrite must carry both a named stream and a mid-save encryption change. Kill the process after one contract item changes and before the other is applied. No external edit is necessary.  
+   **Evidence:** traced. Step 7 at `docs/dev/document-safety.md:40` changes multiple items before it publishes `ContractApplied`. The intermediate digest can differ from both endpoint digests. Lines 88 and 107 then classify the app’s own partial work as `Mismatch` and retire the journal. If encryption was still pending, the new data can remain plaintext with no retry. This contradicts the per-item durability requirement at `docs/specs/2026-10-22-native-stack-design.md:88` and the pending-encryption recovery proof in that spec. Recovery needs durable evidence of intermediate progress to distinguish this crash from an external edit.
+
+### docs-drift: needs-attention
+
+4. **P2. Two recovery branches still describe `Mismatch` as proof of a newcomer.** `docs/dev/document-safety.md:103` and `docs/dev/document-safety.md:112`  
+   **Path:** After a commit rename, the process exits before publishing `Committed`. The user changes the committed file’s DACL before restart.  
+   **Evidence:** traced. Both branches say “On `Mismatch` (a newcomer occupied `target_name`)”. Line 88 now explicitly includes a security edit on the same file and a partial Step 7 write in `Mismatch`. The original file ID can therefore still match. A caller following either description can incorrectly tell the user another file replaced their revision.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
