@@ -1172,3 +1172,39 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 28: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T15:10:05Z
+- Candidate: 3b33296b68f4f6660c670ffb94d454ac8390e8d2
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 25
+- Digest: 548fea30c4f1b28b
+
+### adversarial: needs-attention
+
+1. **P2** `docs/dev/document-safety.md:111` can retire a recovery journal while the saved file still has weaker protections. **Path:** A user saves byte-identical content over a restricted document on an ACL-capable network share. Recovery encounters the case line 111 explicitly anticipates: the replacement reached the target name, the surviving journal says `TempWritten`, and the backup is gone. **Evidence:** traced. Line 91 excludes network shares from stable record-ID comparisons. At line 111, the replacement therefore passes the “untouched original” check solely because its primary-stream hash equals `actual_previous_sha256`. Recovery retires cleanly without checking its protections. When the old and new hashes both match and record identity is unavailable, check the target’s contract before retirement and retain the journal if protection is incomplete.
+
+### consistency: approve
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
