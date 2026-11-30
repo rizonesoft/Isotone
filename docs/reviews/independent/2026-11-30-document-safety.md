@@ -940,3 +940,43 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 22: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:50:27Z
+- Candidate: 8faed36943f672a30f08756f1c3670dae618b5fb
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 29
+- Digest: 8beb68a356352002
+
+### adversarial: approve
+
+### consistency: needs-attention
+
+1. **P2. Two rules give different outcomes for a known replacement file.** Path: After an interrupted local NTFS save, a backup utility restores a different file record at the target path with the original metadata intact. The save backup is missing. Evidence: traced. `docs/dev/document-safety.md:87` says to retire cleanly as `AlreadyComplete` whenever the contract digest matches. Lines 91-94 instead classify the different local file ID as `newcomer_at_target` before testing the digest. Following line 87 skips the report that tells the user a replacement occupies the path. Have line 87 use the verifier’s returned classification instead of restating a partial predicate.
+
+### integration: needs-attention
+
+2. **P2. A busy backup prevents recovery from recognizing a fully protected target.** Path: On an ACL-capable share, interrupt a save after the final protection flush but before `ContractApplied` is published. Leave the target accessible and open the previous version with sharing that blocks backup verification. Evidence: traced. `docs/dev/document-safety.md:85` returns `Busy` and requires a warning and retry. The `RollingBack` handler at line 127 takes that exit before reaching the target check at line 94. Recovery therefore keeps warning for as long as the backup stays open, even though it can verify completion from the target alone. On backup `Busy`, allow the read-only target completion check and retain the journal if that check cannot establish completion.
+
+### quality: needs-attention
+
+3. **P3. The decision procedure retains an unused predicate.** `docs/dev/document-safety.md:92` defines `id_matches`. Trace lines 93-96 after removing that definition. No return value changes because the only remaining mention there is explanatory prose. Remove the definition and describe the same-record example directly.
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: clean  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
