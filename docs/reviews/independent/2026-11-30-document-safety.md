@@ -904,3 +904,39 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 21: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:47:35Z
+- Candidate: ddec867a325e373b9fb7c0035929611817102ed1
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 25
+- Digest: e31a3b91000f3f89
+
+### adversarial: approve
+
+### consistency: needs-attention
+
+1. **P2. Recovery can still warn the user to delete a fully protected, edited document on an ACL-capable network share.** Path: Save an existing document on an SMB share, interrupt the save after Step 7 finishes but before `ContractApplied` is published, then edit the target’s primary stream in place while preserving its metadata. Evidence: traced. `docs/dev/document-safety.md:92` makes `id_matches` false on the share. The edit makes `hash_matches` false, so line 94 skips the full contract comparison and line 95 returns `same_or_uncertain_record_diverged`. With the backup moved aside, line 121 keeps warning until the user deletes the file containing the later edit. Compare the current protection contract before issuing that warning. Exact contract equality establishes that the file already has the required protections without authorizing a metadata write or asserting file ownership.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: clean  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
