@@ -104,7 +104,7 @@ jobs:
           & artifacts/native/x64-release/benchmarks/isotone_benchmarks.exe --smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "=== native hardening probe (x64-release) ==="
-          pwsh -NoProfile -File scripts/dev-env.ps1 -Arch x64 -Run 'Push-Location native; ctest --preset x64-release -L hardening-probe -V --output-junit ../artifacts/native/x64-release/junit-x64-release-hardening-probe.xml; $c = $LASTEXITCODE; if ($c -eq 0) { ctest --preset x64-release; $c = $LASTEXITCODE }; Pop-Location; exit $c'
+          pwsh -NoProfile -File scripts/dev-env.ps1 -Arch x64 -Run 'Push-Location native; ctest --preset x64-release -L hardening-probe -V --output-junit junit-x64-release-hardening-probe.xml; $c = $LASTEXITCODE; if ($c -eq 0) { ctest --preset x64-release; $c = $LASTEXITCODE }; Pop-Location; exit $c'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check native dependency register and link graphs
         shell: pwsh
