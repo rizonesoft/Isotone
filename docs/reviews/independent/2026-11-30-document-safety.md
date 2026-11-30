@@ -980,3 +980,43 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 23: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:53:47Z
+- Candidate: 9b35f746c37fe789c7e9504c5d25a635bcec50dd
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 29
+- Digest: 67c9ea88295dea89
+
+### adversarial: needs-attention
+
+1. **P2. Recovery has no `RollingBack` outcome when both the target and backup are absent.** Path: After an interrupted overwrite, the user moves the surviving backup elsewhere while the target name is empty. Evidence: traced. At `docs/dev/document-safety.md:127`, the absent-target branch requires an existing backup. At `docs/dev/document-safety.md:128`, the next branch requires an existing target. With `is_first_save == false` and both names absent, neither branch runs. Recovery has no instruction to report a surviving rollback or temporary file, or to dispose of the journal. The equivalent `Committed` case explicitly reports survivors and retires at `docs/dev/document-safety.md:124`.
+
+### consistency: needs-attention
+
+2. **P2. A proven replacement file triggers repeated warnings solely because the backup is open.** Path: After an interrupted NTFS save, a sync client replaces the target with a different file record, and another process holds the backup open with incompatible sharing. Evidence: traced. `docs/dev/document-safety.md:93` classifies the target as `newcomer_at_target` from its different stable ID. The busy-backup handlers at `docs/dev/document-safety.md:121` and `docs/dev/document-safety.md:129` discard that classification and retain the journal on every retry. The adjacent handlers retire for that same newcomer whether the backup is missing or verified. Honor the established newcomer verdict, report the open backup, and retire without touching either file.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: advisory
+
+3. **P3. The busy-backup retry requests a full verdict when it uses only the completion result.** At `docs/dev/document-safety.md:129`, leave the backup locked and the target contract incomplete on an ACL-capable share. Once the completion digest differs, item 4 at `docs/dev/document-safety.md:95` still distinguishes a primary-stream mismatch from a resumable commit. That can require hashing the entire document on each retry, although both outcomes take the same pending branch. A completion check can stop at the differing contract digest on this path. The I/O follows from the decision procedure. No elapsed-time target was measured.
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: findings  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
