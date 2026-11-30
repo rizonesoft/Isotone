@@ -1,0 +1,101 @@
+{
+  "ref": "D00 T05 \u00a712",
+  "title": "Standard Library Hardening in Every Native Target",
+  "implementation_sha": "827daaadcb5a4865d85fc3d870b530272bfc4237",
+  "date": "2026-11-30",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T05-s12.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "ctest --preset x64-release -L hardening-probe -V -> Exit code 0xc0000409 (PASS); negative control without _MSVC_STL_HARDENING=1 exits 0 (CTEST_EXIT=8); restored passes; pwsh scripts/check-all.ps1 -> 71/71 PASS (exit 0)",
+    "Docs: docs/dev/build.md, docs/dev/decisions.md, native/README.md, standards/cpp.md, standards/testing.md -> docs-drift clean",
+    ".github/workflows/build.yml on 827daaadcb5a4865d85fc3d870b530272bfc4237 -> success https://github.com/rizonesoft/Isotone/actions/runs/46420651704",
+    ".github/workflows/plan.yml on 827daaadcb5a4865d85fc3d870b530272bfc4237 -> success https://github.com/rizonesoft/Isotone/actions/runs/46420651647"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T05-s12.md",
+    "verdict": "reconciled",
+    "candidate": "827daaadcb5a4865d85fc3d870b530272bfc4237",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T05-s12.md",
+    "candidate": "c2bb309bc943d7908a97a33ef440e5e937e57f1d",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "c2bb309bc943d7908a97a33ef440e5e937e57f1d",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "lenses": {
+      "docs-drift": "Does the range update every README, document, standard, skill and source comment that describes behaviour it changed? Name each one that still describes the old behaviour, with file:line and the sentence that is now false. A text that states the old behaviour is at least P2: the writer and the reviewers act on these documents, so a false one is a wrong result waiting to happen, and the stamp is refused while one remains."
+    },
+    "plan": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort_by_cli": {
+          "codex": "medium"
+        },
+        "followup_effort_by_cli": {
+          "codex": "low"
+        },
+        "lenses": [
+          "adversarial",
+          "consistency",
+          "integration",
+          "quality",
+          "optimization",
+          "source-defect",
+          "design",
+          "docs-drift"
+        ]
+      }
+    ],
+    "completion": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort_by_cli": {
+        "codex": "low"
+      },
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33
+}

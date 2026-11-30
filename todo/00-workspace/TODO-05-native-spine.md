@@ -2,7 +2,7 @@
 schema_version: 1
 id: native-spine
 domain: 00-workspace
-status: active
+status: done
 title: "TODO-05 -- The Native Spine: Toolchain, Build, Gates, and CI"
 depends_on: []
 track: W5
@@ -66,7 +66,7 @@ track: W5
 |   9   |   §9    | Fuzzing: the qualified toolchain, the corpus layout, and the nightly budget | §5, §8 |  [x]   |
 |  10   |   §10   | The proof standard for C++ | §7, §9 |  [x]   |
 |  11   |   §11   | The tidy gate builds only the sources it reads | §4 |  [x]   |
-|  12   |   §12   | Standard library hardening in every native target | §3, §5 |  [ ]   |
+|  12   |   §12   | Standard library hardening in every native target | §3, §5 |  [x]   |
 
 ---
 
@@ -378,6 +378,9 @@ A Test checkpoint may cite only a gate that exists (AGENTS.md, What counts as pr
 - [x] Commit: `"workspace: standard library hardening in every native target, proved by a probe"` Done 2026-11-30.
 
 **Test checkpoint:** Driven run with evidence: from `native/`, `ctest --preset x64-release -L hardening-probe -V` passes with the probe's exit `0xC0000409` quoted; after removing `_MSVC_STL_HARDENING=1` from `isotone_apply_flags` and rebuilding `x64-release`, the same command fails because the child reaches the named unchecked-read marker and exits 0 (quoted, then restored, rebuilt, and re-verified); and from the repository root, `pwsh scripts/check-all.ps1` exits 0.
+
+> **Verified:** 2026-11-30 | §12 | 827daaadcb5a4865d85fc3d870b530272bfc4237
+> **Review:** `docs/reviews/d00-t05-s12.json`
 
 ## Verification
 
