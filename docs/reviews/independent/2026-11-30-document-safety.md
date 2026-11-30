@@ -66,3 +66,53 @@ OVERALL: needs-attention
 - Implemented (F12, P2 source-defect): separated portable-volume secondary-copy ACL logging (`folder_dacl_unsupported: true` in `D01 T19 §3`) from `weaker_rename_durability`.
 - Implemented (F13, P2 docs-drift): added the NTFS/ReFS flush-boundary power-loss fault harness + three negative controls item to `D01 T19 §6` in `todo/01-core/TODO-19-foundation-document-safety.md`.
 - Implemented (F14, P2 docs-drift): added the external-change folder watcher and reload/keep-editing offer item to `D01 T19 §5` in `todo/01-core/TODO-19-foundation-document-safety.md`.
+
+## Round 2: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:25:43Z
+- Candidate: b7330106f3bb9e66b37916c1c357042911c5741c
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 39
+- Digest: 53e31a3b908e0dba
+
+## adversarial: needs-attention
+
+1. **P1. A journal can direct recovery to move an unrelated file.** `docs/dev/document-safety.md:72`. **Path:** A user opens a shared project folder containing a crafted `TempWritten` journal. **Evidence:** traced lines 52–54 and 67–76. Set `target` to an absent name and `backup_path` to an existing, unrelated file the user can rename. Recovery checks absence and existence, then restores the alleged backup. No rule confines the names to the journal’s directory, validates their relationship to the target, or checks the backup digest before moving it. Non-replacing rename protects the destination, but the unrelated file still disappears from its original name.
+
+2. **P1. Equal document bytes authorize changing a different file’s protections.** `docs/dev/document-safety.md:82`. **Path:** After a crash, a sync client restores the same document bytes with a tighter DACL, or changes the named streams without changing the primary stream. **Evidence:** traced lines 80–82. The replacement passes the `new_sha256` check, so recovery copies security metadata from `backup_path` onto it. That can broaden access to the replacement. The backup used as the source of protection is also accepted by path alone. Round 1 finding 4 remains open.
+
+## consistency: needs-attention
+
+3. **P2. First-save protection rollback still requires a nonexistent previous handle.** `docs/dev/document-safety.md:40`. **Path:** A user saves an untitled document and the Step 7 flush fails. **Evidence:** traced lines 34, 36 and 40. First save creates no `prev_handle`. The rollback removes the new file and then unconditionally restores `prev_handle` to `target`. The contract needs a first-save failure exit after removing the held new file, including the directory barrier and audit outcome. This is the remaining failure branch of Round 1 finding 7.
+
+## integration: needs-attention
+
+4. **P1. A crash during protection rollback can leave the document name empty permanently.** `docs/dev/document-safety.md:80`. **Path:** Protection transfer fails during an existing-document save. The process terminates after Step 7 moves the new file off `target` and before it restores the original. **Evidence:** traced lines 39–40 and 79–80. The journal still says `Committed`. On restart its missing-target branch reports the backup and retires the journal. The original remains at `backup_path`, and opening the document at its saved name fails. The rollback needs a recoverable transition of its own. Round 1 findings 1 and 3 are not fully resolved.
+
+5. **P2. A failed commit-state publication has no defined outcome.** `docs/dev/document-safety.md:39`. **Path:** The non-replacing commit rename succeeds, then a full disk prevents publication of `Committed`. **Evidence:** traced lines 37–43. Step 6 handles rename errors only. Its publication failure occurs after the new file takes the target name and before Step 7 makes its protections durable. The earlier rollback rules and the later `CompletedPendingCleanup` rule cover neither the caller’s outcome nor who finishes protection transfer if the process continues.
+
+## quality: needs-attention
+
+6. **P3. The journal producer and schema disagree on a field name.** `docs/dev/document-safety.md:35`. Compare Step 2’s persisted `actual_prev_sha256` with `actual_previous_sha256` in the schema at line 59. An independently implemented writer and recovery reader can follow their respective sections and disagree about the same record.
+
+## optimization: approve
+
+## source-defect: needs-attention
+
+7. **P1. Recovery can retire the journal without reporting the displaced original.** `docs/dev/document-safety.md:74`. **Path:** Step 5 moves the original aside, the process dies before publishing `PreviousMovedAside`, and a sync client creates a different file at `target` before restart. **Evidence:** traced lines 38 and 71–74 against the recovery proof at `docs/specs/2026-10-22-native-stack-design.md:95`. With `TempWritten` durable, an occupied target, and a digest different from `new_sha256`, recovery takes “otherwise,” lists only `temp_path`, and retires the journal. The original survives under a random backup name that the user is never told about.
+
+## docs-drift: needs-attention
+
+8. **P2. The implementation contract still assigns SDK migration to a later section.** `todo/01-core/TODO-19-foundation-document-safety.md:70`. **Path:** A section writer follows item 11 when deciding whether to start `save.cpp` against Windows APIs. **Evidence:** traced its statement “shipping migration owned by `D01 T28 §1`” against `docs/dev/document-safety.md:102`, which requires the SDK primitive to land **before** coding `save.cpp`. The TODO still describes the deferred migration that Round 1 finding 5 rejected.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
