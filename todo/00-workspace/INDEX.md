@@ -10,7 +10,6 @@ Toolchain, solution, gates, CI, and the TODO system every later domain leans on.
 | ---- | ----- | :----: |
 | [TODO-08](./TODO-08-sdk-platform-build.md) | Impossible SDK as the Build Platform: the Pins, the SDK-Toolchain Release, and the Boundary Checks | draft |
 | [TODO-07](./TODO-07-native-replan.md) | The Native Re-plan, Phase by Phase | draft |
-| [TODO-05](./TODO-05-native-spine.md) | The Native Spine: Toolchain, Build, Gates, and CI | active |
 
 ## Completed
 
@@ -20,6 +19,7 @@ Toolchain, solution, gates, CI, and the TODO system every later domain leans on.
 | [TODO-06](./TODO-06-retire-csharp.md) | Retire the C# Code and the .NET Toolchain | 2026-11-12 |
 | [TODO-01](./TODO-01-dev-automation.md) | Dev-Automation Wiring | 2026-11-13 |
 | [TODO-03](./TODO-03-repo-layout.md) | Repository Layout, Visual Baselines, and App Icon Export | 2026-11-13 |
+| [TODO-05](./TODO-05-native-spine.md) | The Native Spine: Toolchain, Build, Gates, and CI | 2026-11-30 |
 
 ## Superseded
 
