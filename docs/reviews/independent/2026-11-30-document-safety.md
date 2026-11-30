@@ -706,3 +706,45 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 16: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:28:26Z
+- Candidate: d3162591f71215bf4b673fb28004197d6dee2f9f
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 31
+- Digest: 8f6255217406fcfc
+
+### adversarial: needs-attention
+
+1. **P1. An interrupted stream copy can strand a weaker revision and retire its journal.** Path: An existing document has a `Zone.Identifier` stream. Step 7 runs out of space partway through copying it, and the process exits after publishing `RollingBack` but before moving the new file off the target name. Evidence: traced at `docs/dev/document-safety.md:40`, `:96`, and `:121`. With the original backup intact, recovery verifies the backup, classifies the partial stream as `metadata_diverged`, and retires the journal. The document still has the saved primary bytes and an incomplete protection stream. Preserve the target untouched and keep the record pending for user resolution when recovery cannot distinguish an interrupted write from an external edit.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. Retrying a rollback changes its durable state before the retry succeeds.** Path: Recovery opens a verified backup and resumes a `RollingBack` transaction with multiple contract items outstanding. Evidence: traced at `docs/dev/document-safety.md:121`. That branch requires the “exact Step 7 per-item protocol” and says to keep `RollingBack` pending if protection remains blocked. Step 7 at `:40` publishes `Committed` at each completed item. Interrupt the retry after its first checkpoint and the next start dispatches through `:116`, which retires the record on a changed backup. The `RollingBack` handler at `:122` would retain it for the same weaker target. Specify which state the retry publishes and preserve the pending obligation across every checkpoint.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+3. **P2. Recovery adds an unsupported way to settle a weaker file.** Path: The previous version is moved after a crash and the user explicitly accepts the surviving weaker target. Evidence: traced at `docs/dev/document-safety.md:122`, which makes acceptance sufficient to end pending recovery. The governing recovery rule at `docs/specs/2026-10-22-native-stack-design.md:94` requires retries until protection completes or the user deletes the weaker file. Following the candidate stops protection retries with the weaker file still in place.
+
+### docs-drift: needs-attention
+
+4. **P2. The retry schedule still directs implementers to wait for another launch.** Path: A competing program releases its handle while Isotone remains open after startup recovery. Evidence: traced at `docs/dev/document-safety.md:121`. The instruction “retrying on next start until protection succeeds” omits the in-session retry required by `docs/specs/2026-10-22-native-stack-design.md:94`, which specifies “at each start and while the app runs.” An implementation following the state-specific instruction can leave the document weaker for the rest of the session.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
