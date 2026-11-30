@@ -828,3 +828,41 @@ LENS source-defect: findings
 LENS docs-drift: clean  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 19: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:39:10Z
+- Candidate: 5051114cef7434deacd57626a1fd8ac8095571b1
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: cc2dd89adb8f8a10
+
+### adversarial: approve
+
+### consistency: needs-attention
+
+1. **P2. The missing-backup handlers can tell a user to delete a fully protected document.** Path: On NTFS, interrupt Step 7 after the final protection is durable but before `ContractApplied` is published. Move the backup aside before restarting. Evidence: traced. At `docs/dev/document-safety.md:96`, the target qualifies as `AlreadyComplete` because its current contract matches the authenticated `prev_contract_sha256`. But `docs/dev/document-safety.md:121` branches on the missing backup first. The matching target ID then keeps the journal pending and warns until the user deletes the supposedly weaker file. Line 129 repeats this decision for `RollingBack`. Check `AlreadyComplete` on the held target before issuing the warning. That check needs no backup and writes no metadata.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+2. **P2. The ownership predicate treats a file ID that changes on rename as proof of replacement.** Path: Save to a FAT volume that supplies a file ID, using a target name long enough for the commit rename to change that ID. Interrupt the save immediately after the rename and restart. Evidence: traced. `docs/dev/document-safety.md:36` captures the ID before the rename wherever supported. Lines 91 and 93 classify a different ID at the destination as `newcomer_at_target` even when the bytes match. Line 116 then retires the journal and reports the app’s own committed file as a newcomer. The governing spec explicitly identifies this FAT behavior at `docs/specs/2026-10-22-native-stack-design.md:88` and requires this exact long-name case at line 95. Give an ID mismatch precedence only where the ID is stable across the rename.
+
+### docs-drift: approve
+
+LENS adversarial: clean  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
