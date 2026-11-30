@@ -206,3 +206,43 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 5: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:37:52Z
+- Candidate: e3edb687bf012d2c0208e26da3f591f280f541fa
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 29
+- Digest: d22211d4008a7da4
+
+### adversarial: needs-attention
+
+1. **P1. Recovery authenticates the backup’s DACL but can still copy altered security metadata.** `docs/dev/document-safety.md:81`. **Path:** After a crash with a `Committed` journal, a user or synchronization tool changes a named stream on the displaced original before recovery runs. **Evidence:** traced. Changing that stream preserves the primary-stream hash, file ID, and DACL checked at line 81. If Step 7 had not yet copied any streams, the target’s empty stream set also passes line 82. Line 101 then copies the altered stream under the file identity contract at line 40. Bind the metadata that recovery will copy to the authenticated journal, and verify and copy the same captured values.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P1. Earlier journal states can still retire a save on a sharing violation.** `docs/dev/document-safety.md:96`. **Path:** The commit rename succeeds, the process crashes before publishing `Committed`, and another editor opens the target for writing. Recovery sees `PreviousMovedAside`, although the new document already occupies the target. **Evidence:** traced. Line 82 returns `Busy`. Line 95 handles a verification pass, but line 96 directs recovery to retire the journal when verification fails, without limiting that branch to `Mismatch`. Following that state table loses the retry needed to finish Step 7. Line 91 has the same ambiguity for `TempWritten`. Dispatch `Busy` explicitly before either state can retire the journal.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+3. **P2. The recovery guide still promises three survivors for every Step 6 conflict.** `docs/dev/document-safety.md:108`. The stale clause is “Step 6 conflict preserves all three”. **Path:** A sync client occupies the target during Step 6 rollback after the failed revision has been deleted. **Evidence:** traced. Step 6 at line 39 returns `new_data_path = std::nullopt` on that path. The revised section contract at `todo/01-core/TODO-19-foundation-document-safety.md:70` explicitly covers rollback in both Steps 6 and 7. Line 108 still tells recovery implementers to distinguish the cases by step number. The distinction is whether the initial commit rename failed or rollback had already deleted the revision.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
