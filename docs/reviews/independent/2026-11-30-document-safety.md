@@ -376,3 +376,49 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 9: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:00:18Z
+- Candidate: a0519c80f4318d0390950002eb4b78d46889a45b
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 35
+- Digest: ad6f7cbb843a0f73
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can restore a different file as the original when the filesystem supplies no stable file ID.** `docs/dev/document-safety.md:82`  
+   **Path:** A save on a network share crashes after moving the original aside. Before recovery, a sync client replaces the backup with a copy that has the same primary-stream bytes but different permissions or named streams.  
+   **Evidence:** traced. Line 34 permits an empty `prev_file_id_128`. Line 82 then skips the record-identity check, accepts the matching primary hash, and returns `ContractChanged` for the metadata difference. Line 83 automatically restores that file on the premise that it is the exact original record. The journal MAC authenticates the recorded fields, not the file currently occupying the backup name. Require positive record identity for the `ContractChanged` restore exception. When identity is unavailable, preserve and report the candidate.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. A protection-copy refusal has conflicting outcomes when the target is busy.** `docs/dev/document-safety.md:106`  
+   **Path:** Recovery opens a displaced backup whose metadata changed after the crash, while another application holds the committed target open for writing.  
+   **Evidence:** traced. Line 84 directs recovery to report the surviving files and retire the journal on `ContractChanged`. Line 106 instead directs it to open and verify the target after checking the backup. A sharing violation then retains the journal and retries, even though the backup result already forbids the copy. Dispatch `ContractChanged` and `Mismatch` immediately after backup verification. Only `Verified` needs target verification on this path.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+3. **P2. The recovery rationale promises record identity on filesystems where the save protocol never established it.** `docs/dev/document-safety.md:83`  
+   **Path:** A writer implementing unattended recovery for a destination that returned no file ID follows the statement that “`backup_name` IS the exact original file record.”  
+   **Evidence:** traced. Line 34 captures an ID only “where supported,” and line 82 expressly makes comparison conditional on a nonempty ID. Qualify the rationale and carry that condition into the global restore rule at line 89 so implementers cannot authorize an automatic restore from a content match alone.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
