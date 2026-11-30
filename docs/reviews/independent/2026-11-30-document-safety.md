@@ -246,3 +246,47 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 6: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:41:11Z
+- Candidate: ba469f9a400d75d1da8caf82b609d128e560b586
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 33
+- Digest: 426054eda77f6fee
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can restore a backup whose protections changed after the crash.** `docs/dev/document-safety.md:82`. **Path:** A save moves the original aside and crashes. Before recovery, another process changes the backup’s DACL or a named stream in place. **Evidence:** traced. Line 82 requires the full contract digest only before *copying* metadata. The restore at line 97 can therefore accept the unchanged primary bytes and file ID, then rename the modified file back to the document name. Verify the contract on the held backup handle before authorizing either operation.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. Target verification depends on a backup that the caller has yet to verify.** `docs/dev/document-safety.md:83`. **Path:** Recovery resumes an existing-file save interrupted after Step 7 copied a named stream but before `ContractApplied` was published. **Evidence:** traced. Line 83 requires comparing the target’s streams with those of the *verified* backup. Lines 101 and 103 run target verification first and only start backup verification after the target returns `Verified`. Specify the acquisition order and retain both handles through comparison and transfer. A sharing violation on either handle must leave the journal pending.
+
+### quality: needs-attention
+
+3. **P2. The contract digest has no reproducible byte encoding.** `docs/dev/document-safety.md:34`. **Path:** One app version writes the journal, crashes, and a later version recovers it. **Evidence:** traced. Line 34 lists digest inputs and sorts streams but leaves the representation of stream names, EFS thumbprint ordering, and field boundaries unspecified. Two implementations can hash the same unchanged backup differently. Line 103 then retires the journal while protection transfer is incomplete. Line 80 defines the outer MAC encoding, which authenticates the stored digest but cannot reproduce it. Define the inner encoding and give it a test vector.
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+4. **P1. Legitimate mid-save encryption is classified as backup tampering, leaving the committed revision in plaintext.** `docs/dev/document-safety.md:103`. **Path:** The governing spec explicitly exercises a target encrypted mid-save, a crash after plaintext commit, and a reader holding the new file open through restart. **Evidence:** traced. Step 1 at line 34 hashes the *initial* EFS state. Step 7 at line 40 recognizes that the displaced version can acquire encryption later. After the reader closes, recovery compares that legitimately encrypted backup with the initial digest, returns `Mismatch`, and retires the journal. The required outcome is to encrypt the new file after the handle is released (`docs/specs/2026-10-22-native-stack-design.md:95`). The protocol needs an authenticated record of the displaced version’s final contract before committing the new version.
+
+### docs-drift: needs-attention
+
+5. **P2. The traceability summary promises a recovery outcome the new digest check prevents.** `docs/dev/document-safety.md:117`. The stale clause is “mid-save encryption is applied in Step 7 or rolled back under Invariant 7.” **Path:** Restart after the plaintext commit in finding 4. **Evidence:** traced. Line 103 directs recovery to leave both files untouched and retire the journal. Neither application nor rollback occurs. Reconcile the summary with the corrected recovery sequence and its crash checkpoint.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
