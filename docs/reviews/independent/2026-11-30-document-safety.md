@@ -1020,3 +1020,41 @@ LENS source-defect: clean
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 24: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:57:30Z
+- Candidate: 341d8c0c7d08a73be7f0dccaf15e4cc16a1ef605
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: 4243865d8eb516c0
+
+### adversarial: needs-attention
+
+1. **P1** `docs/dev/document-safety.md:90` leaves an access-denied target open without a recovery verdict. **Path:** After a crash during Step 7, a user or sync client tightens the committed file’s DACL so the recovering process cannot read it. **Evidence:** Traced. Line 90 maps a sharing violation to `Busy`. An access denial supplies neither that error nor a handle for the identity and digest checks at lines 91–95. The state handler therefore has no prescribed outcome that retains the journal and warns the user. Specify that recovery preserves the files, retains the record, and reports the access failure. The same gap exists for the backup open at line 85.
+
+### consistency: approve
+
+### integration: approve
+
+### quality: needs-attention
+
+2. **P3** `docs/dev/document-safety.md:87` defines the full no-verified-backup dispatch, then lines 124 and 131 repeat its outcomes for `Committed` and `RollingBack`. Reproduce by tracing a missing backup and a `PendingIncomplete` target through either handler. Each independently specifies the same preservation, warning, and retry decision. Keep that decision in item 3 and have each handler name the journal state it retains.
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: clean  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P1  
+OVERALL: needs-attention
