@@ -290,3 +290,47 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 7: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:44:32Z
+- Candidate: a98eeede65c025777f0a2b3d939556623f3ec550
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 33
+- Digest: 11f10447ac2d3774
+
+### adversarial: needs-attention
+
+1. **P1. A crash can leave the document name empty after recovery.** `docs/dev/document-safety.md:38`. **Path:** Another program tightens the target’s DACL during a save. Power fails after Step 5 moves the original to `backup_name` and flushes the directory, but before it publishes `PreviousMovedAside`. **Evidence:** traced. The durable `TempWritten` journal still contains the Step 1 digest (`:34`, `:37`). The genuine backup now has the tightened DACL. Verification at `:82` returns `Mismatch`, and `:93` retires the journal with the target absent. The refreshed digest must be durable before the move it authorizes, with metadata changes accounted for across that boundary.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. Step 5 refreshes the contract digest but leaves the creation time used by recovery stale.** `docs/dev/document-safety.md:38`. **Path:** A sync client corrects the original’s creation time during a save. Step 7 copies that time to the replacement, then the process dies before publishing `ContractApplied`. **Evidence:** traced. The refreshed digest at `:38` authenticates the corrected time, but `prev_creation_time` still holds the Step 1 value. Target verification at `:84` accepts only that old value or the temporary file’s initial time. At `:103`, recovery consequently retires a genuine transaction while contract transfer may still be incomplete. Publish the creation time from the same snapshot used to compute the digest.
+
+### quality: needs-attention
+
+3. **P2. The contract encoding still leaves the file-attribute mask unspecified.** `docs/dev/document-safety.md:83`. **Path:** An app update recovers a journal written by the previous version for a document with the archive attribute set. **Evidence:** traced. Two implementations can disagree about whether to include that bit under “masked to persistent attributes.” Both pass the all-zero test vector at `:83`, but their digests differ for the real file, causing `:82` to reject an unchanged backup. Specify the numeric mask and add a nonzero vector that distinguishes included and excluded bits.
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+4. **P1. The digest omits the mandatory integrity label’s policy.** `docs/dev/document-safety.md:83`. **Path:** After a crash, a security-management tool changes the mandatory label policy on the displaced file while retaining its integrity-level SID. **Evidence:** traced. The governing contract explicitly includes the label **with its policy** at `docs/specs/2026-10-22-native-stack-design.md:90`. The encoding at `docs/dev/document-safety.md:83` includes only `mandatory_label_sid`. Changing the policy mask alone therefore leaves the digest unchanged, and `:82` authorizes restoration or transfer of the altered protection. Include the mandatory-label ACE policy mask in the encoding.
+
+### docs-drift: needs-attention
+
+5. **P2. The backup-verification rule promises detection the encoding cannot provide.** `docs/dev/document-safety.md:82`. The false clause is “any post-crash tampering with the backup's DACL, attributes, or named streams blocks both restore and copy.” **Path:** A backup’s file attribute outside the digest’s persistent mask changes before recovery. **Evidence:** traced. Line `:83` expressly masks file attributes. With primary bytes, identity, and encoded fields unchanged, `:82` returns `Verified`. Name the covered attributes consistently in both places so implementers can tell which changes must block recovery.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
