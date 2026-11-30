@@ -47,6 +47,8 @@ track: F7
 
 ## 1. Messages, Plurals, and Locale Formatting through icu.dll
 
+> **SDK need:** `1796044187968693-0c71c9` (`sdk-need-isotone-locale`, Impossible SDK `unicode`/`locale` formatting, collation, and plural/gender message rules) -- waiting on `impossible/apps`.
+
 **Fidelity:** no surface of its own (non-feature infrastructure: a foundation mechanism with no competitor-facing feature of its own, so no `**Exceed:**` paragraph; the product sections that use it carry theirs) -- a core service.
 **Needs:** Windows host (build/test)
 

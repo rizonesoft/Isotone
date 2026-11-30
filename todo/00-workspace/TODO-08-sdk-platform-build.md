@@ -55,6 +55,8 @@ track: W8
 
 ## 1. The SDK Pin, the App Manifests, and the Runtime Register
 
+> **SDK need:** `1796044187625445-6f53df` (`sdk-need-isotone-cxx`, `todo/09-platform/TODO-01-cxx.md`) and `1796044187739424-941444` (`sdk-need-isotone-gpu`, `todo/09-platform/TODO-03-gpu.md`) -- waiting on `impossible/apps`.
+
 Isotone builds on the Impossible SDK at a pinned commit and moves that pin only after the SDK repository has the feature Isotone needs. The pin, its check, and the per-program manifest come first so every later move names the SDK it was proved on. The schemas belong to the SDK (its app build and packaging section reads `app.json`); this section follows them and invents none.
 
 **Fidelity:** no surface of its own (non-feature infrastructure: a pin, a manifest, and a register entry, with no competitor-facing feature, so no `**Exceed:**` paragraph).

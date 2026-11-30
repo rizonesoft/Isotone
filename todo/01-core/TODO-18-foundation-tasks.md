@@ -49,6 +49,8 @@ track: F5
 
 ## 1. The Thread Pool in Three Cancellable Priority Classes
 
+> **SDK need:** `1796044187853684-d1e898` (`sdk-need-isotone-base-threads`, Impossible SDK `base` threads/synchronization and window message post) -- waiting on `impossible/apps`.
+
 **Fidelity:** no surface of its own (non-feature infrastructure: a foundation mechanism with no competitor-facing feature of its own, so no `**Exceed:**` paragraph; the product sections that use it carry theirs) -- a core service.
 **Needs:** Windows host (build/test)
 

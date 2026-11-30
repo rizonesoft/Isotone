@@ -231,8 +231,8 @@ Every later phase builds on the native stack's foundations, so this phase proves
 | [ ] | `D01 T19 §2` | The File Identity Contract                                                                          |   4   |
 | [ ] | `D01 T19 §3` | Encrypted Secondary Copies                                                                          |   3   |
 | [ ] | `D01 T19 §4` | Checkpoints and Retirement                                                                          |   4   |
-| [ ] | `D01 T19 §5` | Recovery at the Next Start                                                                          |   4   |
-| [ ] | `D01 T19 §6` | The Kill-Test Proofs                                                                                |   4   |
+| [ ] | `D01 T19 §5` | Recovery at the Next Start                                                                          |   5   |
+| [ ] | `D01 T19 §6` | The Kill-Test Proofs                                                                                |   5   |
 | [ ] | `D01 T20 §1` | Messages, Plurals, and Locale Formatting through icu.dll                                            |   4   |
 | [ ] | `D01 T22 §1` | The UI Automation Provider for Every Element                                                        |   3   |
 | [ ] | `D01 T20 §2` | Right-to-Left Mirroring, Mnemonics, and Shortcuts That Survive Translation                          |   3   |
