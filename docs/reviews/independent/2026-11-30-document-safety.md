@@ -1134,3 +1134,41 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 27: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T15:07:29Z
+- Candidate: 971b11ee7d281ebd88b558a928c205198812f5fe
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: b6b4dd327297ecdc
+
+### adversarial: needs-attention
+
+1. **P2** `docs/dev/document-safety.md:111` treats an absent backup as proof that Step 5 never moved the original. **Path:** An overwrite moves the original to `backup_name`, the process crashes before advancing the `TempWritten` journal, and a user moves the backup elsewhere before restart. **Evidence:** traced through `docs/dev/document-safety.md:110-112`. Recovery observes the same `Absent` result it would see before Step 5, skips target verification, lists the temp, and retires the journal even though the document name is empty. The contract should distinguish an observed missing backup from a known untouched target and explicitly report when both names are missing.
+
+### consistency: approve
+
+### integration: approve
+
+### quality: needs-attention
+
+2. **P3** `docs/dev/document-safety.md:86` leaves the parenthesis beginning “opening `target_name`” unclosed. Read the collision rule through “any other error”: the second failure branch starts while the collision explanation is still open. Split the collision, second `Absent`, and other-error outcomes into separate sentences so each retry condition has a clear scope.
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: clean  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
