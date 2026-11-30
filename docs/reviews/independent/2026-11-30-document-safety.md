@@ -468,3 +468,53 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 11: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:07:23Z
+- Candidate: 4ae8e98236707ec19f557f90a94fb5dae9eb783e
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 39
+- Digest: 6c00c1f6581ebe06
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can undo a post-crash security change on the committed target.** `docs/dev/document-safety.md:87`  
+   **Path:** An overwrite reaches `Committed`, the app crashes, and the user encrypts the target before reopening the app. The backup is unencrypted.  
+   **Evidence:** traced. Line 87 checks the target’s primary bytes, file ID, creation time, DACL, and named streams. Enabling EFS can leave all of those values unchanged. Line 106 then authorizes applying the backup’s full contract, which includes EFS state at line 85. Recovery can therefore reverse the user’s encryption change. Before replaying a protection field, recovery needs evidence that its current value is an expected intermediate value.
+
+2. **P2. Recovery can recreate a named stream the user deliberately removed.** `docs/dev/document-safety.md:87`  
+   **Path:** Step 7 copies `Zone.Identifier`, the app crashes before publishing `ContractApplied`, and the user unblocks the committed file before recovery.  
+   **Evidence:** traced. Line 87 checks the digest of each stream *present on the target*. Removing the stream leaves nothing to compare, so verification passes. Line 106 then copies the stream back from the backup. The journal cannot distinguish a stream Step 7 never copied from one the user subsequently removed. That ambiguity needs a preserve-and-report outcome or durable evidence of transfer progress.
+
+### consistency: approve
+
+### integration: needs-attention
+
+3. **P2. `TempWritten` recovery invokes a verifier whose required backup does not yet exist.** `docs/dev/document-safety.md:97`  
+   **Path:** An existing document has a named stream. The process exits after Step 4 publishes `TempWritten` and before Step 5 moves the original. Recovery finds the original at `target_name`, the new revision at `temp_name`, and no `backup_name`.  
+   **Evidence:** traced. Line 97 directs recovery to run Target Identity Verification whenever the target exists. Line 87 requires comparing its streams against an already-verified, held backup. Line 99 supplies the intended no-backup disposition only after the verifier call. Dispatch the absent-backup case before requesting that handle so this ordinary interruption has a defined outcome.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+4. **P2. Step 6 still promises unconditional backup restoration.** `docs/dev/document-safety.md:39`  
+   **Path:** On a network share, publishing `Committed` fails after the rename. The app exits during rollback with the target name free, and a sync client changes the backup’s metadata before recovery.  
+   **Evidence:** traced. Line 39 says “the durable `PreviousMovedAside` or `TempWritten` journal already restores `backup_name` if the process dies mid-rollback.” Lines 96 and 101 instead require recovery to preserve and report the backup when verification returns `ContractChanged` and local record identity is unverified. The candidate qualified the same promise in Step 7 but left Step 6 describing the old behavior.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
