@@ -568,3 +568,49 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 13: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:16:53Z
+- Candidate: 5a0b771b95cb01902f2c5ca279b73b592ca2e83b
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 35
+- Digest: aa889629e34330e7
+
+### adversarial: needs-attention
+
+1. **P1. Recovery cannot authenticate the item that was in flight.** Path: Crash after Step 7 changes compression and before it publishes the checkpoint. Before recovery, tighten the target DACL while another contract item is still outstanding. Evidence: traced in `docs/dev/document-safety.md:92`. Recovery has the previous digest, but it needs the previous *fields* to compute the expected digest after changing only compression. If it uses the current target fields as instructed, the tightened DACL appears on both sides of the comparison. Recovery accepts external divergence as its own work and can subsequently overwrite the DACL if its bit is unset. Persist the expected post-item digest before the mutation so recovery can verify it independently of the surviving target.
+
+### consistency: needs-attention
+
+2. **P2. The first-save checkpoint requires an absent handle.** Path: Save a new document to an unused name. Evidence: traced in `docs/dev/document-safety.md:39`. Step 6 unconditionally initializes the mask by comparing `temp_handle` with `prev_handle`. On this path `prev_handle` does not exist, as the same row acknowledges. Step 7 branches on first save only after publication. Define the first-save mask and stream count without consulting a previous file.
+
+### integration: needs-attention
+
+3. **P1. A checkpoint after the first named stream can skip every remaining stream.** Path: Replace a document with two named streams, then terminate after the first stream checkpoint becomes durable. Evidence: traced in `docs/dev/document-safety.md:40`. The producer says to “set that bit” after each individual stream. The recovery consumer at `docs/dev/document-safety.md:113` skips every set bit. It can therefore publish `ContractApplied` with the second stream missing, including `Zone.Identifier` if it sorts second. Increment the count after each stream and set bit 4 only after the final stream is durable and verified.
+
+### quality: needs-attention
+
+4. **P2. `RollingBack` has no defined verification baseline.** Path: Interrupt a protection rollback after publishing `RollingBack` and before moving the new file away from the target name. Evidence: traced in `docs/dev/document-safety.md:88`. The verifier defines `baseline_contract` for `Committed`, `TempWritten`, and `PreviousMovedAside`. Both rollback branches invoke it at `docs/dev/document-safety.md:116` and `:118`. On a partially applied contract, the verifier cannot evaluate its documented result conditions. Specify which checkpoint survives the transition, or have rollback recovery inspect and report surviving files without requiring a resumability verdict.
+
+### optimization: needs-attention
+
+5. **P3. Named-stream checkpoint verification scales quadratically in stream count.** `docs/dev/document-safety.md:40` requires a full contract readback after each modified stream. For \(n\) equal-sized streams copied to an initially stream-free target, recomputing the canonical digest from the file visits \(1+2+\dots+n\) stream entries. The design supplies no measured latency target, so this is an operation-count finding only.
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+6. **P2. The threat model promises a live-save check that Step 7 omits.** Path: Tighten the target DACL after publication of `Committed` and before a pending owner/DACL write during an ordinary save. Evidence: traced in `docs/dev/document-safety.md:9`, which promises “re-verifying the target contract immediately before any individual item write.” The live sequence at `docs/dev/document-safety.md:40` specifies readback *after* the write. Only the recovery sequence at `docs/dev/document-safety.md:93` specifies the pre-write check. A writer following the live sequence can overwrite a change made well before the documented single-call race window.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: findings  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
