@@ -164,3 +164,45 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 4: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:34:17Z
+- Candidate: 0b666af4b0d6347a4f3c5d58b0717e8801f9f5d4
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 31
+- Digest: 2b5a9d987464cd22
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can copy a changed backup DACL onto the saved document.** `docs/dev/document-safety.md:81`. **Path:** A save crashes after publishing `Committed`. Before recovery, a shared-folder permission change loosens the displaced original’s DACL in place. **Evidence:** traced. Step 1 records `prev_dacl_sha256` at line 34, but backup verification at line 81 checks only primary-stream bytes and file identity. Both survive a DACL change. Line 82 checks the target’s DACL, then line 101 copies protections from the backup. The recovered document can consequently grant access that it denied when saved. Verify the source DACL against its recorded digest before copying it.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P1. A sharing violation can retire the journal that recovery still needs.** `docs/dev/document-safety.md:99`. **Path:** After a crash in Step 7, an editor holds the committed target open for writing when recovery starts. **Evidence:** traced. Line 82 requires a read-only-sharing open to verify target identity. That open cannot succeed while the writer holds its handle. Line 99 retires the journal on failed verification, while line 101’s pending-and-retry rule applies only after verification passes. Distinguish an unavailable verification result from a proven mismatch and retain the journal on the sharing violation. Otherwise the required protection transfer can remain incomplete after the editor closes.
+
+### quality: needs-attention
+
+3. **P2. The journal authentication input is self-referential.** `docs/dev/document-safety.md:35`. **Path:** Every save computes a MAC when publishing `Prepared`, and recovery must reproduce it after restart. **Evidence:** traced. Lines 35 and 79 specify a MAC over “all journal fields,” and line 73 makes `journal_mac` one of those fields. The writer cannot implement that instruction directly, and independent implementations can also serialize the same JSON fields differently. Define the exact authenticated bytes, including how the parent path is encoded, and explicitly exclude `journal_mac`.
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+4. **P2. The section contract still promises a new-data path for every occupied-target conflict.** `todo/01-core/TODO-19-foundation-document-safety.md:70`. The stale clause is “`ConflictTargetOccupied` with previous, target, and new-data paths”. **Path:** A sync client occupies the target during rollback after the failed revision has been deleted. **Evidence:** traced. `docs/dev/document-safety.md:39` explicitly returns `new_data_path = std::nullopt` on this path. A caller implemented from the TODO contract can offer a revision that no longer exists. Qualify the contract so callers distinguish the initial rename conflict from a rollback conflict.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: findings  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
