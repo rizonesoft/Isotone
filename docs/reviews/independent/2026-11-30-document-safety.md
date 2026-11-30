@@ -866,3 +866,41 @@ LENS source-defect: findings
 LENS docs-drift: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 20: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:42:24Z
+- Candidate: 4b845880bf80611afb005ca87696a8945ede8956
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 27
+- Digest: 3754cd5d76167a12
+
+### adversarial: approve
+
+### consistency: needs-attention
+
+1. **P2. Recovery can still tell the user to delete a fully protected document after an in-place edit.** Path: On local NTFS, interrupt the save after Step 7 finishes but before `ContractApplied` is published. Move the backup aside, then edit the target’s primary stream in place, preserving its file ID and protected metadata. Evidence: traced. The missing-backup handler now calls Target Identity Verification, but the changed primary hash returns `same_or_uncertain_record_diverged` at `docs/dev/document-safety.md:94` before the contract comparison at line 96. Line 121 consequently keeps warning until the user deletes the file containing their later edit. For a proven matching local file ID, check whether the full protection contract already matches before issuing that warning. Preserve the edited bytes throughout.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+2. **P2. Backup Verification still instructs its caller to retire the journal on every backup mismatch.** Path: Interrupt Step 7 with protections incomplete, modify the backup’s primary stream, and restart with the original committed target still present. Evidence: traced. `docs/dev/document-safety.md:85` says “If (a) or (b) fails, return `Mismatch` (refuse to move or copy, report all surviving files untouched, retire the journal).” On that same input, line 121 requires the journal to remain pending because the target is still weaker. Implementing line 85 literally loses the warning and retries required by `docs/specs/2026-10-22-native-stack-design.md:94`. Make backup verification return its result and leave retirement to the state handler.
+
+LENS adversarial: clean  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P2  
+OVERALL: needs-attention
