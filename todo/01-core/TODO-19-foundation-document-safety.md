@@ -14,7 +14,7 @@ track: F6
 > **Goal:** a document survives anything short of the user deleting it: every save keeps the spec's seven invariants against a crash or power loss at any instruction and against the ordinary programs a file meets, carries the file's identity (owner, DACL, integrity label, encryption, attributes, times, streams) to the new version or refuses, never leaves document data in a weaker copy, and every open document is checkpointed so a crash loses at most the edits since the newest completed checkpoint, which the next start recovers.
 
 > [!IMPORTANT]
-> **Current state (verified 2026-11-13):** `isotone::core` has no file writing yet: `native/core/` holds only the build information and the premultiply kernels, and the settings store with its atomic write comes from `D01 T27 §2` (**Corrected 2026-11-13** in the round review of `D00 T07 §3`, D00-T07-S3-R1: said `isotone::core` already had an atomic file write for settings). Nothing implements a document save protocol, a journal, a file identity contract, encrypted secondary copies, checkpoints, retirement, or recovery. The spec owns the invariants and the proofs and sends the exact call sequence to this file to design and review.
+> **Current state (verified 2026-11-13):** `isotone::core` has no file writing yet: `native/core/` holds only the build information and the premultiply kernels, and the settings store with its atomic write comes from `D01 T27 §2` (**Corrected 2026-11-13** in the round review of `D00 T07 §3`, D00-T07-S3-R1: said `isotone::core` already had an atomic file write for settings). **Corrected 2026-11-30:** `D01 T27 §1` and `D01 T27 §2` have shipped `app_paths`, `log`, `atomic_file`, and `settings` in `native/core/` (app data only, never user documents). Nothing implements a document save protocol, a journal, a file identity contract, encrypted secondary copies, checkpoints, retirement, or recovery. The spec owns the invariants and the proofs and sends the exact call sequence to this file to design and review.
 <!-- claim: exists docs/specs/2026-10-22-native-stack-design.md -->
 <!-- claim: absent native/core/include/isotone/core/save.h -->
 <!-- claim: absent docs/dev/document-safety.md -->
@@ -56,6 +56,8 @@ track: F6
 ---
 
 ## 1. The Save Sequence, Designed, Reviewed, and Journaled
+
+> **Started:** 2026-11-30T13:12:00Z
 
 The spec owns the invariants and leaves the exact call sequence to this section, because a sequence is only right with its code beside it. A sequence that cannot meet an invariant sends the spec back for revision, recorded as a decision.
 
