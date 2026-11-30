@@ -51,7 +51,7 @@ git grep -n "CanvasHUDService" csharp-final -- src/                          # s
 | File | Role |
 | ---- | ---- |
 | `native/toolchain.json` | The toolchain pin `scripts/dev-env.ps1` enforces. |
-| `native/CMakeLists.txt`, `native/cmake/` | The build. Every target goes through `isotone_add_library`, `isotone_add_executable`, `isotone_add_test`, `isotone_add_sanitizer_probe`, or `isotone_add_fuzz_target`, which apply the suite's flags (`/W4 /WX /permissive-`, the one C++23 switch, control-flow guard, and the rest). |
+| `native/CMakeLists.txt`, `native/cmake/` | The build. Every target goes through `isotone_add_library`, `isotone_add_executable`, `isotone_add_test`, `isotone_add_sanitizer_probe`, `isotone_add_hardening_probe`, or `isotone_add_fuzz_target`, which apply the suite's flags (`/W4 /WX /permissive-`, the one C++23 switch, `_MSVC_STL_HARDENING=1`, control-flow guard, and the rest). |
 | `native/CMakePresets.json` | One configure, build, test, and workflow preset per configuration: `x64-debug`, `x64-release`, `x64-asan`, `x64-fuzz-msvc`, `x64-analyze`, `x64-dist`, and the ARM64 set. Ninja is the generator and `cl` the compiler. |
 | `native/vcpkg.json`, `native/vcpkg-configuration.json`, `native/triplets/` | The package manifest, its one `builtin-baseline`, and the static overlay triplets (plain and AddressSanitizer, x64 and ARM64). |
 | `native/.clang-format`, `native/.clang-tidy` | Formatting and static analysis, both held at zero findings. |

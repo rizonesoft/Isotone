@@ -246,15 +246,21 @@ try {
     if ($preset -eq 'arm64-asan') {
       Write-Host "run-arm64-tests: arm64-asan environment ASAN_OPTIONS=halt_on_error=1:detect_leaks=0:log_path=asan.log PATH prepends $runtimeDir"
     }
-    Write-Host "run-arm64-tests: running ctest --preset $preset --timeout 300 --output-junit $junitPath"
-    ctest --preset $preset --timeout 300 --output-junit $junitPath
-    $code = $LASTEXITCODE
+    $code = 0
     if ($preset -eq 'arm64-release') {
-      Write-Host "run-arm64-tests: running ctest --preset arm64-release -L hardening-probe -V"
-      ctest --preset arm64-release -L hardening-probe -V
+      $hardeningJunitPath = Join-Path $presetDir "junit-$preset-hardening-probe.xml"
+      Write-Host "run-arm64-tests: running ctest --preset arm64-release -L hardening-probe -V --output-junit $hardeningJunitPath"
+      ctest --preset arm64-release -L hardening-probe -V --output-junit $hardeningJunitPath
       if ($LASTEXITCODE -ne 0) {
         $code = $LASTEXITCODE
       }
+    }
+    Write-Host "run-arm64-tests: running ctest --preset $preset --timeout 300 --output-junit $junitPath"
+    ctest --preset $preset --timeout 300 --output-junit $junitPath
+    if ($LASTEXITCODE -ne 0) {
+      $code = $LASTEXITCODE
+    }
+    if ($preset -eq 'arm64-release') {
       $benchExe = Join-Path $presetDir 'benchmarks/isotone_benchmarks.exe'
       if (-not (Test-Path -LiteralPath $benchExe)) {
         Write-Host "run-arm64-tests: missing benchmark executable at $benchExe"

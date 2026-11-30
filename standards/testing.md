@@ -4,7 +4,7 @@ How the suite proves its work. The proofs a TODO checkpoint may cite are defined
 
 ## Test targets
 
-- GoogleTest, run through CTest. Every test executable is registered with `isotone_add_test` (`native/cmake/IsotoneTargets.cmake`); configure fails on an executable under `native/tests/` that was not registered, and a test preset with no registered test fails, so a suite cannot silently run nothing.
+- GoogleTest, run through CTest. Every test executable is registered through `isotone_add_test` (or a dedicated probe/fuzz helper: `isotone_add_sanitizer_probe`, `isotone_add_hardening_probe`, `isotone_add_fuzz_target` in `native/cmake/IsotoneTargets.cmake`); configure fails on an executable under `native/tests/` that was not registered, and a test preset with no registered test fails, so a suite cannot silently run nothing.
 - One folder per library or app under `native/tests/` (`native/tests/core/`, and `ui/`, `stilus/`, `gesso/`, `albumen/` as their code arrives), mirroring the source it tests.
 - Every test runs in every test-capable preset of `native/CMakePresets.json`: `x64-debug`, `x64-release`, `arm64-debug`, `arm64-release`, and the AddressSanitizer presets `x64-asan` and `arm64-asan`. ARM64 executables never run on x64: they are built here and run on ARM64 hardware (`scripts/run-arm64-tests.ps1`, the `native-arm64-tests` CI job), so cross-compiling is never mistaken for running.
 - Tests run headless: no window, no message box, no dialog, and a test that runs past 300 seconds fails. A test that needs something a runner lacks (a display, a GPU, a pen) is a driven run with its own proof, never a unit test left to fail.

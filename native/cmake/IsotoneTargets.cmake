@@ -330,8 +330,7 @@ endfunction()
 # the child terminates with Windows fast-fail exit 0xC0000409, so an unhardened build that completes the unchecked read
 # and exits 0 fails (D00 T05 §12).
 function(isotone_add_hardening_probe name source)
-  add_executable(${name} ${source})
-  isotone_apply_flags(${name})
+  isotone_add_executable(${name} ${source} DEV_ONLY)
   add_test(
     NAME ${name}
     COMMAND
@@ -339,9 +338,7 @@ function(isotone_add_hardening_probe name source)
       "-DPROBE=$<TARGET_FILE:${name}>"
       -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/RunHardeningProbe.cmake")
   set_tests_properties(${name} PROPERTIES LABELS hardening-probe)
-  set_property(TARGET ${name} PROPERTY ISOTONE_REGISTERED_TARGET TRUE)
   set_property(TARGET ${name} PROPERTY ISOTONE_REGISTERED_TEST TRUE)
-  set_property(GLOBAL APPEND PROPERTY ISOTONE_DEV_TARGETS ${name})
 endfunction()
 
 # isotone_write_dev_targets(): the developer-only targets (tests, probes, and benchmarks) into
@@ -364,7 +361,8 @@ function(isotone_write_fuzz_targets)
   endif()
 endfunction()
 
-# isotone_require_registered_tests(<dir>): every executable under a tests folder went through isotone_add_test. A test
+# isotone_require_registered_tests(<dir>): every executable under a tests folder went through a test or probe helper
+# (isotone_add_test, isotone_add_sanitizer_probe, isotone_add_hardening_probe, or isotone_add_fuzz_target). A test
 # executable added any other way builds and never runs, and CTest still passes on the other tests, so noTestsAction
 # alone cannot see it. Called at the end of native/tests/CMakeLists.txt.
 function(isotone_require_registered_tests dir)
@@ -373,8 +371,8 @@ function(isotone_require_registered_tests dir)
     get_target_property(type ${target} TYPE)
     get_target_property(registered ${target} ISOTONE_REGISTERED_TEST)
     if(type STREQUAL "EXECUTABLE" AND NOT registered)
-      message(FATAL_ERROR "${target} is an executable under ${dir} that isotone_add_test did not register, so its "
-                          "tests would never run")
+      message(FATAL_ERROR "${target} is an executable under ${dir} that no isotone test or probe helper registered, "
+                          "so its tests would never run")
     endif()
   endforeach()
   get_property(subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
