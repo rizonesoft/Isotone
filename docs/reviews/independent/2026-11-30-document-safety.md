@@ -422,3 +422,49 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 10: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:04:00Z
+- Candidate: 65f6def5cb55fada958d13668b83790a3d78a786
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 35
+- Digest: 1a88ceaa7af1bbf0
+
+### adversarial: needs-attention
+
+1. **P1. Recovery can overwrite a named stream edited after the crash.** `docs/dev/document-safety.md:106`  
+   **Path:** An overwrite reaches `Committed`, Step 7 copies a named stream, and the app crashes before publishing `ContractApplied`. A sync client updates that stream on the committed target before recovery.  
+   **Evidence:** traced. Line 87 checks the primary-stream hash, file ID, creation time, DACL, and whether the target’s stream names are a subset of the backup’s. Editing an existing stream changes none of those values. Line 106 then authorizes copying the contract from the backup, including the older stream contents specified at line 40. Require each already-present stream to match the verified backup’s stream digest before authorizing the copy. An unexpected digest must preserve both files for the user.
+
+### consistency: needs-attention
+
+2. **P2. The restore rule gives different answers for a network share that supplies a file ID.** `docs/dev/document-safety.md:96`  
+   **Path:** A save to a network share returns a nonempty file ID at Step 1. The app crashes after moving the original aside, and recovery finds matching primary bytes and file ID but changed metadata.  
+   **Evidence:** traced. Line 11 supports network shares, and line 34 captures the ID wherever supported. Line 83 restricts automatic `ContractChanged` restore to positive identity on **local** NTFS/ReFS. Lines 96, 101, 104, and 110 authorize restore from a nonempty matched ID alone. An implementation following the state table can therefore rename a backup that the admission rule excludes. Define the eligibility predicate once and specify the preserve-and-report outcome for every destination outside it.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: approve
+
+### docs-drift: needs-attention
+
+3. **P2. Step 7 still promises a restore that `Committed` recovery now expressly declines.** `docs/dev/document-safety.md:40`  
+   **Path:** On a share without stable IDs, a full disk prevents publication of `RollingBack`. The process exits after moving the new file off the target name. Backup verification subsequently returns `ContractChanged`.  
+   **Evidence:** traced. Line 40 justifies proceeding with rollback because “`Committed` recovery also restores `backup_name` -> `target_name` when `target_name` is absent.” Line 104 instead requires recovery to report the surviving files and retire the journal on this path. Qualify the Step 7 rationale so implementers know when rollback can leave the document available only under the backup name.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: clean  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
