@@ -210,10 +210,16 @@ class CiStatus(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("nightly.yml", err)
 
-    def test_no_workflow_at_all_is_a_usage_error(self):
+    def test_no_workflow_at_all_exits_zero_with_note(self):
         shutil.rmtree(self.root / ".github")
         self.assertEqual(ci.watched(self.root), [])
-        self.assertEqual(self.usage_error(["--json"])[0], 2)
+        fake = FakeGh({})
+        code, report = self.status(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["workflows"], [])
+        self.assertEqual(report["exit"], 0)
+        self.assertIn("nothing to watch", report["note"])
+        self.assertEqual(fake.workflows(), [])
 
 
 FAKE_GH = textwrap.dedent('''\
