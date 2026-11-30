@@ -334,3 +334,45 @@ LENS source-defect: findings
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 8: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T13:48:23Z
+- Candidate: e8ed29ff11fccf99a245a7dc4a0c03d5197e89ea
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 31
+- Digest: d7209a0e7c8f0099
+
+### adversarial: needs-attention
+
+1. **P1. The backup digest misses a change to DACL inheritance.** `docs/dev/document-safety.md:83`. **Path:** After a crash, an administrator enables inheritance on the displaced file. If its parent has no inheritable ACEs, the DACL entries can stay byte-for-byte identical while the file loses protection against future inherited grants. **Evidence:** traced. Line 83 serializes the DACL bytes but omits `SE_DACL_PROTECTED`, which lives in the security descriptor’s control field. Line 82 therefore returns `Verified`, and line 104 authorizes copying the changed protection to the saved document. Include the DACL protection flag in the encoding and distinguish the two settings in a test vector.
+
+### consistency: approve
+
+### integration: needs-attention
+
+2. **P2. The new recovery branch can retire the only record naming the unsaved revision without reporting its path.** `docs/dev/document-safety.md:87`. **Path:** Step 5 moves the original aside. A sync client occupies the target name, and the process dies before Step 6. The backup’s metadata has changed since the durable `TempWritten` snapshot. **Evidence:** traced. Step 4 at line 37 left the complete new revision at `temp_name`. With a present target and `ContractChanged`, line 87 directs recovery to report “both files” and retire. Line 96 requires all three paths for this `TempWritten` conflict. Following the global instruction omits the file containing the user’s edits. Preserve the state-specific survivor list when dispatching `ContractChanged`.
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+3. **P1. Round 7’s missing-target failure still requires user intervention.** `docs/dev/document-safety.md:38`. **Path:** A permissions change tightens the original DACL during save. Power fails after the Step 5 directory flush but before `PreviousMovedAside` is durable. **Evidence:** traced. The surviving `TempWritten` record at line 37 authenticates the earlier DACL. On restart, lines 82 and 87 leave the original at `backup_name` and offer Restore. Dismissing the prompt or running recovery unattended leaves the document path empty. Invariant 1 at `docs/specs/2026-10-22-native-stack-design.md:88` requires a complete old or new version at that path after recovery. Retaining the journal improves recoverability but does not meet that invariant.
+
+### docs-drift: needs-attention
+
+4. **P2. The `Committed` state table still instructs recovery to retire a journal the new rule requires it to keep.** `docs/dev/document-safety.md:105`. The stale sentence is “If `target_name` is absent and no verifiable `backup_name` exists: report any surviving files and retire the journal.” **Path:** Recovery finds an absent target and a surviving backup whose primary bytes and file ID match but whose contract digest has changed. **Evidence:** traced. Line 82 returns `ContractChanged`, so no backup qualifies as `Verified`. Line 105 directs retirement for that condition, while line 87 requires retention for confirmed Restore. Restrict the fallback to a missing backup or a proven `Mismatch`.
+
+LENS adversarial: findings  
+LENS consistency: clean  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
