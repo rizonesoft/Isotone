@@ -788,3 +788,43 @@ LENS source-defect: findings
 LENS docs-drift: clean  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 18: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:35:31Z
+- Candidate: af06af81d40a0b58617851ecae177b8fc5e3d82c
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 29
+- Digest: 5966f493dea00d5b
+
+### adversarial: needs-attention
+
+1. **P1. An in-place edit still suppresses the protection warning when the filesystem supplies no file ID.** Path: Save to an ACL-capable share that does not expose a 128-bit file ID, interrupt the save after the commit rename and before protection completes, then edit the target in place before recovery. Evidence: traced. `docs/dev/document-safety.md:36` captures the ID only where supported. At `docs/dev/document-safety.md:90`, the empty ID makes `id_matches` false and the edit makes `hash_matches` false. Recovery classifies the target as `newcomer_at_target`, and `docs/dev/document-safety.md:96` retires the journal. The same weaker file survives with no further warning. An unavailable ID and changed bytes establish uncertain ownership. That outcome needs to preserve the edit and keep the warning pending.
+
+### consistency: needs-attention
+
+2. **P2. Two identity rules give opposite answers for a replacement with identical bytes.** Path: After an interrupted save on local NTFS, a user restores a byte-identical copy at the target name and moves the backup out of the directory before reopening Isotone. Evidence: traced. `docs/dev/document-safety.md:90` classifies the different file ID as `newcomer_at_target` even when the hash matches. The missing-backup handlers at `docs/dev/document-safety.md:116` and `docs/dev/document-safety.md:124` use ID match **or** hash match, so they identify the replacement as Isotone’s weaker file and repeatedly warn until the user deletes it. Use the same classification in both handlers and give a known ID mismatch precedence over equal bytes.
+
+### integration: approve
+
+### quality: approve
+
+### optimization: approve
+
+### source-defect: needs-attention
+
+Finding 1 violates the retirement condition at `docs/specs/2026-10-22-native-stack-design.md:94`. The trace reaches retirement with the weaker file still present and protection incomplete.
+
+### docs-drift: approve
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: clean  
+LENS quality: clean  
+LENS optimization: clean  
+LENS source-defect: findings  
+LENS docs-drift: clean  
+HIGHEST: P1  
+OVERALL: needs-attention
