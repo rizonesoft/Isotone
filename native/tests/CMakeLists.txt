@@ -14,6 +14,10 @@ if(ISOTONE_SANITIZE STREQUAL "address")
   add_subdirectory(sanitizer)
 endif()
 
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  add_subdirectory(hardening)
+endif()
+
 add_subdirectory(fuzz)
 
 isotone_require_registered_tests("${CMAKE_CURRENT_SOURCE_DIR}")

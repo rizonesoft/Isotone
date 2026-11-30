@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <memory>
 
 #if defined(_M_X64) || defined(__x86_64__)
 #include <immintrin.h>
@@ -142,6 +144,10 @@ void premultiply_bgra8_sse41(std::span<const Bgra8> src, std::span<Bgra8> dst) n
 {
 #if defined(_M_X64) || defined(__x86_64__)
     const std::size_t count = std::min(src.size(), dst.size());
+    const auto src_view = src.first(count);
+    const auto dst_view = dst.first(count);
+    auto src_it = src_view.begin();
+    auto dst_it = dst_view.begin();
 
     const __m128i alpha_shuffle = _mm_setr_epi8(6, 7, 6, 7, 6, 7, -1, -1, 14, 15, 14, 15, 14, 15, -1, -1);
     const __m128i alpha_255 = _mm_setr_epi16(0, 0, 0, 255, 0, 0, 0, 255);
@@ -151,7 +157,7 @@ void premultiply_bgra8_sse41(std::span<const Bgra8> src, std::span<Bgra8> dst) n
     for (; idx + 4 <= count; idx += 4)
     {
         __m128i packed{};
-        std::memcpy(&packed, src.subspan(idx, 4).data(), sizeof(packed));
+        std::memcpy(&packed, std::to_address(src_it), sizeof(packed));
 
         const __m128i lo_16 = _mm_cvtepu8_epi16(packed);
         const __m128i hi_16 = _mm_cvtepu8_epi16(_mm_srli_si128(packed, 8));
@@ -166,7 +172,9 @@ void premultiply_bgra8_sse41(std::span<const Bgra8> src, std::span<Bgra8> dst) n
         const __m128i res_hi = _mm_srli_epi16(simd_add_epi16(prod_hi, _mm_srli_epi16(prod_hi, 8)), 8);
 
         const __m128i out_packed = _mm_packus_epi16(res_lo, res_hi);
-        std::memcpy(dst.subspan(idx, 4).data(), &out_packed, sizeof(out_packed));
+        std::memcpy(std::to_address(dst_it), &out_packed, sizeof(out_packed));
+        std::advance(src_it, 4);
+        std::advance(dst_it, 4);
     }
 
     if (idx < count)
@@ -182,6 +190,10 @@ void premultiply_bgra8_avx2(std::span<const Bgra8> src, std::span<Bgra8> dst) no
 {
 #if defined(_M_X64) || defined(__x86_64__)
     const std::size_t count = std::min(src.size(), dst.size());
+    const auto src_view = src.first(count);
+    const auto dst_view = dst.first(count);
+    auto src_it = src_view.begin();
+    auto dst_it = dst_view.begin();
 
     const __m256i alpha_shuffle = _mm256_setr_epi8(6, 7, 6, 7, 6, 7, -1, -1, 14, 15, 14, 15, 14, 15, -1, -1, 6, 7, 6, 7,
                                                    6, 7, -1, -1, 14, 15, 14, 15, 14, 15, -1, -1);
@@ -193,8 +205,8 @@ void premultiply_bgra8_avx2(std::span<const Bgra8> src, std::span<Bgra8> dst) no
     {
         __m128i in_lo{};
         __m128i in_hi{};
-        std::memcpy(&in_lo, src.subspan(idx, 4).data(), sizeof(in_lo));
-        std::memcpy(&in_hi, src.subspan(idx + 4, 4).data(), sizeof(in_hi));
+        std::memcpy(&in_lo, std::to_address(src_it), sizeof(in_lo));
+        std::memcpy(&in_hi, std::to_address(std::next(src_it, 4)), sizeof(in_hi));
 
         const __m256i vec_0 = _mm256_cvtepu8_epi16(in_lo);
         const __m256i vec_1 = _mm256_cvtepu8_epi16(in_hi);
@@ -210,7 +222,9 @@ void premultiply_bgra8_avx2(std::span<const Bgra8> src, std::span<Bgra8> dst) no
 
         const __m256i packed = _mm256_packus_epi16(res_0, res_1);
         const __m256i out_vec = _mm256_permute4x64_epi64(packed, _MM_SHUFFLE(3, 1, 2, 0));
-        std::memcpy(dst.subspan(idx, 8).data(), &out_vec, sizeof(out_vec));
+        std::memcpy(std::to_address(dst_it), &out_vec, sizeof(out_vec));
+        std::advance(src_it, 8);
+        std::advance(dst_it, 8);
     }
 
     if (idx < count)
@@ -226,13 +240,17 @@ void premultiply_bgra8_neon(std::span<const Bgra8> src, std::span<Bgra8> dst) no
 {
 #if defined(_M_ARM64) || defined(__aarch64__)
     const std::size_t count = std::min(src.size(), dst.size());
+    const auto src_view = src.first(count);
+    const auto dst_view = dst.first(count);
+    auto src_it = src_view.begin();
+    auto dst_it = dst_view.begin();
     const uint16x8_t bias_128 = vdupq_n_u16(128);
 
     std::size_t idx = 0;
     for (; idx + 8 <= count; idx += 8)
     {
         std::array<std::uint8_t, 32> raw_bytes{};
-        std::memcpy(raw_bytes.data(), src.subspan(idx, 8).data(), raw_bytes.size());
+        std::memcpy(raw_bytes.data(), std::to_address(src_it), raw_bytes.size());
 
         uint8x8x4_t pixels = vld4_u8(raw_bytes.data());
         const uint8x8_t alpha = pixels.val[3];
@@ -246,7 +264,9 @@ void premultiply_bgra8_neon(std::span<const Bgra8> src, std::span<Bgra8> dst) no
         pixels.val[2] = vshrn_n_u16(vaddq_u16(prod_r, vshrq_n_u16(prod_r, 8)), 8);
 
         vst4_u8(raw_bytes.data(), pixels);
-        std::memcpy(dst.subspan(idx, 8).data(), raw_bytes.data(), raw_bytes.size());
+        std::memcpy(std::to_address(dst_it), raw_bytes.data(), raw_bytes.size());
+        std::advance(src_it, 8);
+        std::advance(dst_it, 8);
     }
 
     if (idx < count)

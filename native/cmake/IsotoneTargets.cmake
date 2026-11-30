@@ -23,6 +23,9 @@ function(isotone_apply_flags target)
     /W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /EHsc /external:anglebrackets /external:W0
     # Control-flow guard needs the compiler to emit the checks and the linker to set the image flag.
     /guard:cf)
+  # MSVC STL hardening in every configuration (D00 T05 §12): bounds and precondition checks fast-fail with 0xC0000409
+  # in Release and RelWithDebInfo; copied to *_fuzz library variants via COMPILE_DEFINITIONS.
+  target_compile_definitions(${target} PRIVATE _MSVC_STL_HARDENING=1)
   target_link_options(${target} PRIVATE /guard:cf $<$<CONFIG:Release>:/DEBUG:FULL /OPT:REF /OPT:ICF>)
   if(ISOTONE_TARGET_ARCH STREQUAL "x64")
     # Microsoft Learn documents CET shadow-stack compatibility for x64 only.
@@ -322,6 +325,25 @@ function(isotone_add_sanitizer_probe name source report)
   set_property(GLOBAL APPEND PROPERTY ISOTONE_DEV_TARGETS ${name})
 endfunction()
 
+# isotone_add_hardening_probe(<name> <source>): an executable that performs a bounded out-of-span read inside a larger
+# live array, registered with CTest under the hardening-probe label through RunHardeningProbe.cmake. It passes only when
+# the child terminates with Windows fast-fail exit 0xC0000409, so an unhardened build that completes the unchecked read
+# and exits 0 fails (D00 T05 §12).
+function(isotone_add_hardening_probe name source)
+  add_executable(${name} ${source})
+  isotone_apply_flags(${name})
+  add_test(
+    NAME ${name}
+    COMMAND
+      "${CMAKE_COMMAND}"
+      "-DPROBE=$<TARGET_FILE:${name}>"
+      -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/RunHardeningProbe.cmake")
+  set_tests_properties(${name} PROPERTIES LABELS hardening-probe)
+  set_property(TARGET ${name} PROPERTY ISOTONE_REGISTERED_TARGET TRUE)
+  set_property(TARGET ${name} PROPERTY ISOTONE_REGISTERED_TEST TRUE)
+  set_property(GLOBAL APPEND PROPERTY ISOTONE_DEV_TARGETS ${name})
+endfunction()
+
 # isotone_write_dev_targets(): the developer-only targets (tests, probes, and benchmarks) into
 # ${CMAKE_BINARY_DIR}/isotone-dev-targets.txt, one per line, which scripts/native-deps-lint.py reads: only these may link a
 # test-only or developer-only library (D00 T04 §1, test-only-linked). Called at the end of native/CMakeLists.txt.
@@ -362,9 +384,10 @@ function(isotone_require_registered_tests dir)
 endfunction()
 
 # isotone_require_registered_targets(<dir>): every first-party build target under <dir> went through an isotone_*
-# helper (isotone_add_library, isotone_add_executable, isotone_add_test, isotone_add_sanitizer_probe, or
-# isotone_add_fuzz_target), so no library or executable bypasses the pinned flags, compiler environment check, or link
-# hardening (D00 T04 §2, D00-T05-S3-PR5). Called at the end of native/CMakeLists.txt.
+# helper (isotone_add_library, isotone_add_executable, isotone_add_test, isotone_add_sanitizer_probe,
+# isotone_add_hardening_probe, or isotone_add_fuzz_target), so no library or executable bypasses the pinned flags,
+# compiler environment check, or link hardening (D00 T04 §2, D00-T05-S3-PR5, D00 T05 §12). Called at the end of
+# native/CMakeLists.txt.
 function(isotone_require_registered_targets dir)
   get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)
