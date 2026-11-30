@@ -614,3 +614,49 @@ LENS source-defect: clean
 LENS docs-drift: findings  
 HIGHEST: P1  
 OVERALL: needs-attention
+
+## Round 14: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T14:20:21Z
+- Candidate: fb918767a1f532862906b3f12def82d596ad1dbd
+- Effort: low
+- Lenses: adversarial, consistency, integration, quality, optimization, source-defect, docs-drift
+- Lines: 35
+- Digest: eb101c2967de36fc
+
+### adversarial: needs-attention
+
+1. **P1. Rollback assumes its destination name is still free.** Path: After Step 6 renames `temp_name` to `target_name`, another process can create a sibling at the now-free `temp_name`. If protection application then fails, Step 7 must roll back. Evidence: traced in `docs/dev/document-safety.md:39` and `docs/dev/document-safety.md:40`. The non-replacing rename back to `temp_name` fails. The next instruction marks the held file for deletion on the assumption that `target_name` is already free. The design handles a collision while restoring the backup, but gives no safe transition for this earlier collision. Branch on the first rename result before disposition or journal retirement.
+
+### consistency: needs-attention
+
+2. **P2. Rollback recovery can identify a missing or replaced backup as the original.** Path: Interrupt rollback before the new revision moves off `target_name`, then move the backup before restarting the app. Evidence: traced in `docs/dev/document-safety.md:119`. A match on the **target** ID and primary-stream hash instructs recovery to tell the user that `backup_name` holds the original. That check establishes nothing about the backup. Verify the backup before identifying it as the original, or report only its observed presence and verification status.
+
+### integration: needs-attention
+
+3. **P1. An interrupted named-stream copy falls outside both recovery checkpoints.** Path: Lose power while Step 7 copies a large named stream, after a prefix reaches disk and before the full stream is durable. Evidence: traced in `docs/dev/document-safety.md:40`, `:93`, and `:95`. The surviving stream matches neither the pre-write digest nor the predicted digest of the complete stream. Recovery classifies its own partial write as external divergence and retires the journal with the target contract incomplete. The pre-write digest fixes the crash *after* a complete mutation. A crash *during* the copy still needs a recoverable transition that preserves external edits.
+
+### quality: approve
+
+### optimization: needs-attention
+
+4. **P3. Caching stream hashes does not establish linear checkpoint cost.** `docs/dev/document-safety.md:40` still requires a canonical whole-contract digest before each stream write. For `n` newly copied streams, rebuilding the digest from cached pairs visits progressively longer lists, totaling `1 + 2 + … + n` entries. Caching avoids rereading stream payloads. The design gives neither an incremental digest construction nor a measured latency target.
+
+### source-defect: needs-attention
+
+5. **P2. A protection-sharing violation can retire the only retry record.** Path: A protection operation fails because another program holds a handle, Step 7 publishes `RollingBack`, and the process exits before moving the weaker target aside. Evidence: traced in `docs/dev/document-safety.md:40` and `:119`. On restart, the target still matches the new revision, so recovery warns once and retires the journal. The governing spec requires the blocked protection to remain pending and retry until the file is protected or the user deletes it (`docs/specs/2026-10-22-native-stack-design.md:94`). Retain a recoverable pending state for this case.
+
+### docs-drift: needs-attention
+
+6. **P2. The rollback heading contradicts its absent-target branch.** Path: Restart after Step 7 has moved the new revision off `target_name` but before it restores the backup. Evidence: traced in `docs/dev/document-safety.md:116`, which says `RollingBack` “never mutates `target_name`”. Two lines later, `docs/dev/document-safety.md:118` requires recovery to restore the backup at that name. Following the heading literally leaves the document missing from its normal path. Limit the promise to an **existing** target.
+
+LENS adversarial: findings  
+LENS consistency: findings  
+LENS integration: findings  
+LENS quality: clean  
+LENS optimization: findings  
+LENS source-defect: findings  
+LENS docs-drift: findings  
+HIGHEST: P1  
+OVERALL: needs-attention
