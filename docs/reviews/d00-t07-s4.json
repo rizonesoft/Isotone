@@ -1,0 +1,105 @@
+{
+  "ref": "D00 T07 \u00a74",
+  "title": "Re-plan Phase 2: Stilus foundation: composition, hygiene, triage, correctness",
+  "implementation_sha": "f657cf70e6e2c64060aece4b811e88d7192be0f5",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/todo-graph.py validate -> 0 fatal, 0 warning(s)",
+    "python scripts/todo-graph.py plan --check -> implementation plan is current",
+    "python scripts/todo-claims.py -> 195 hold, 481 deferred, 0 stale, 0 malformed; coverage 100/100",
+    "unified stack git grep over the five owned files -> 2 historical csharp-final DebugWindow.xaml.cs lines only",
+    "resolve on all 10 open entry points before stamp -> exit 4 naming UNMET D00 T07 s4",
+    "Docs: todo/implementation-plan.md, todo/supersession-2026-10.md, todo/01-core/INDEX.md, todo/02-stilus/INDEX.md -> docs-drift clean",
+    ".github/workflows/build.yml on 7b3ce2be69c5 -> success https://github.com/rizonesoft/Isotone/actions/runs/46607824544",
+    ".github/workflows/plan.yml on 7b3ce2be69c5 -> success https://github.com/rizonesoft/Isotone/actions/runs/46607824633"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+    "verdict": "completed",
+    "candidate": "f657cf70e6e2c64060aece4b811e88d7192be0f5",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+    "candidate": "7a9e734e582a30f5fb425431b89c1abef7bbf230",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "7a9e734e582a30f5fb425431b89c1abef7bbf230",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "lenses": {
+      "docs-drift": "Does the range update every README, document, standard, skill and source comment that describes behaviour it changed? Name each one that still describes the old behaviour, with file:line and the sentence that is now false. A text that states the old behaviour is at least P2: the writer and the reviewers act on these documents, so a false one is a wrong result waiting to happen, and the stamp is refused while one remains."
+    },
+    "plan": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort_by_cli": {
+          "codex": "medium"
+        },
+        "followup_effort_by_cli": {
+          "codex": "low"
+        },
+        "lenses": [
+          "adversarial",
+          "consistency",
+          "integration",
+          "quality",
+          "optimization",
+          "source-defect",
+          "design",
+          "docs-drift"
+        ]
+      }
+    ],
+    "completion": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort_by_cli": {
+        "codex": "low"
+      },
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 5,
+  "pass_cap": 33
+}

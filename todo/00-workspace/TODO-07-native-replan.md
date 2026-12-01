@@ -59,7 +59,7 @@ track: W7
 |   1   |  §1    | Re-plan the workspace files | D00 T06 §3 |  [x]   |
 |   2   |  §2    | Rewrite the standards and the developer docs for C++ | §1 |  [x]   |
 |   3   |  §3    | Author the native foundations and settle the structure files | §2 |  [x]   |
-|   4   |  §4    | Re-plan Phase 2: Stilus foundation: composition, hygiene, triage, correctness | §3 |  [ ]   |
+|   4   |  §4    | Re-plan Phase 2: Stilus foundation: composition, hygiene, triage, correctness | §3 |  [x]   |
 |   5   |  §5    | Re-plan Phase 3: Stilus 0.1.0: shared UI, complete editing, documents, release | §4 |  [ ]   |
 |   6   |  §6    | Re-plan Phase 4: Stilus parity I: document model, pages, layers, selection, and view | §5 |  [ ]   |
 |   7   |  §7    | Re-plan Phase 5: Stilus parity II: drawing, paths, shapes, shaping, and transform | §6 |  [ ]   |
@@ -199,6 +199,9 @@ Phase 2 (Stilus foundation: composition, hygiene, triage, correctness) holds wor
 - [x] Commit: `"todo: re-plan phase 2 onto the native stack"` This commit.
 
 **Test checkpoint:** Static evidence: `git grep -n -i -E "wpf|xaml|dotnet|\.net\b|\.csproj|\.slnx|nuget|minver|avalondock|skiasharp|winui|xunit|communitytoolkit|isotone\.(ui|core)"` over the five owned files prints nothing, or only lines that name the C# code as history (decision records, changelog entries, and dated corrections in a Current state), each such line listed (quoted); `python scripts/todo-graph.py validate` reports no FATAL and no new WARN, `plan --check` and `python scripts/todo-claims.py` pass (quoted); Phase 2's narrative and deliverable labels in `todo/implementation-plan.md` match the rewritten sections with no retired C# stack references; before this section's stamp, `python scripts/todo-graph.py resolve` on each rewritten file's open entry points exits 4 naming this section (quoted), and the stamp step re-runs it after the stamp and records exit 0 or the row's own remaining dependencies. The review loop reviews the rewritten files against the ten requirements of `docs/plans/2026-10-23-native-replan.md`. Cheaper substitute that fails: renaming WPF terms to C++ terms in place, which leaves sections that cannot be built on the native toolkit.
+
+> **Verified:** 2026-12-01 | §4 | f657cf70e6e2c64060aece4b811e88d7192be0f5
+> **Review:** `docs/reviews/d00-t07-s4.json`
 
 ## 5. Re-plan Phase 3: Stilus 0.1.0: shared UI, complete editing, documents, release
 
