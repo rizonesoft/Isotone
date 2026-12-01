@@ -679,21 +679,38 @@ def validate_map(
             if not p_abs.is_file():
                 add(src_line, "missing-source", f"driven capture source file not found (must be a regular file): {raw_p}")
             else:
-                # Must be a .json capture inside a sources/ directory matching the app's reference program and captured version
+                # Must be a .json capture inside a sources/ directory with exact <program>-<captured_ver>.json filename and valid non-empty capture metadata
                 fname_l = p_abs.name.lower()
                 if p_abs.suffix.lower() != ".json" or "sources" not in [part.lower() for part in raw_path.parts]:
                     add(src_line, "bad-source", f"driven capture source must be a .json file under sources/, got '{raw_p}'")
                     continue
-                if expected_base_prefix and not fname_l.startswith(expected_base_prefix):
+                if expected_base_prefix and captured_ver:
+                    expected_fname = f"{expected_base_prefix}{captured_ver.lower()}.json"
+                    if fname_l != expected_fname:
+                        add(src_line, "bad-source", f"driven capture '{p_abs.name}' must match exact capture filename '{expected_fname}'")
+                        continue
+                elif expected_base_prefix and not fname_l.startswith(expected_base_prefix):
                     add(src_line, "bad-source", f"driven capture '{p_abs.name}' does not match expected program prefix '{expected_base_prefix}'")
                     continue
-                if captured_ver and captured_ver not in fname_l:
-                    add(src_line, "bad-source", f"driven capture '{p_abs.name}' does not match captured version '{captured_ver}'")
-                    continue
                 try:
-                    json.loads(p_abs.read_text(encoding="utf-8"))
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    cap_obj = json.loads(p_abs.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' is not valid JSON: {exc}")
+                    continue
+                if not isinstance(cap_obj, dict) or not cap_obj:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' must be a non-empty JSON object with program, version, and capture data")
+                    continue
+                cap_prog = str(cap_obj.get("program", "")).lower()
+                cap_json_ver = str(cap_obj.get("version", ""))
+                has_payload = any(bool(cap_obj.get(k)) for k in ("parts", "menus", "tools", "panels", "dialogs"))
+                if expected_ref_prog and expected_ref_prog not in cap_prog:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' program '{cap_obj.get('program')}' does not match '{expected_ref_prog}'")
+                    continue
+                if captured_ver and cap_json_ver != captured_ver:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' version '{cap_json_ver}' does not match captured version '{captured_ver}'")
+                    continue
+                if not has_payload:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' has no capture payload ('parts'/'menus'/'tools'/'panels'/'dialogs')")
                     continue
 
                 has_valid_driven_capture = True
@@ -863,12 +880,9 @@ def validate_map(
                             if rem_t > high_t:
                                 add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} exceeds capture version {captured_ver}")
                         else:
-                            # Feature is present in baseline_ver; removal must be in (baseline_ver, captured_ver] (or == captured_ver when equal)
-                            if base_ver_tuple == cap_ver_tuple:
-                                if rem_t != cap_ver_tuple:
-                                    add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} does not match capture version {captured_ver}")
-                            elif not (base_ver_tuple < rem_t <= cap_ver_tuple):
-                                add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} must lie between baseline {baseline_ver} and capture {captured_ver}")
+                            # Feature is present in baseline_ver; removal is only valid strictly after baseline_ver up to captured_ver
+                            if not (base_ver_tuple < rem_t <= cap_ver_tuple):
+                                add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} is invalid for a feature present in baseline {baseline_ver} (capture {captured_ver})")
                 if bn_kind in ("moved", "renamed"):
                     if not re.search(r"(?:was:|from:|formerly\s+|baseline:)\s*[A-Za-z0-9`][^,;)]+", notes, re.IGNORECASE):
                         add(row.line, "missing-reconciliation-note", f"{baseline_note} row must record former baseline path or label in Notes (for example 'was: <old>')")
@@ -1605,7 +1619,14 @@ def run_self_test() -> int:
         cap_dir = tmp / "sources"
         cap_dir.mkdir(exist_ok=True)
         for ver_tag in ("30.8", "31.0", "32.1"):
-            (cap_dir / f"illustrator-{ver_tag}.json").write_text("{}", encoding="utf-8")
+            (cap_dir / f"illustrator-{ver_tag}.json").write_text(
+                json.dumps({"program": "Illustrator", "version": ver_tag, "parts": {"Menus": ["File > New"]}}),
+                encoding="utf-8",
+            )
+        (cap_dir / "illustrator-30.8.2.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8.2", "parts": {"Menus": ["File > New"]}}),
+            encoding="utf-8",
+        )
         (tmp / "README.md").write_text("# Not a capture\n", encoding="utf-8")
         (inv_dir / "illustrator-30.8.md").write_text(BASE_INVENTORY, encoding="utf-8")
         glossary_path = maps_dir / "glossary.md"
@@ -1661,6 +1682,21 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(build_valid_map("README.md"))
         check_case("non-capture-readme-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.2.json", cap_ver="30.8"))
+        check_case("stale-capture-version-filename-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        (cap_dir / "illustrator-30.8.json").write_text("{}", encoding="utf-8")
+        rc, errs, _ = run_on(valid_txt)
+        check_case("empty-capture-json-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        (cap_dir / "illustrator-30.8.json").write_text('{"n": ' + ("9" * 10000) + "}", encoding="utf-8")
+        rc, errs, _ = run_on(valid_txt)
+        check_case("huge-int-capture-json-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": {"Menus": ["File > New"]}}),
+            encoding="utf-8",
+        )
+
         rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="BogusScope: driven: sources/illustrator-30.8.json"))
         check_case("unrecognized-capture-scope-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
@@ -1701,6 +1737,10 @@ def run_self_test() -> int:
         future_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-30.9` |")
         rc, errs, _ = run_on(future_rem)
         check_case("future-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        same_ver_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-30.8` |")
+        rc, errs, _ = run_on(same_ver_rem)
+        check_case("removed-in-same-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
 
         moved_no_note = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
             "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same-in-31.0` |  |",
@@ -1764,6 +1804,22 @@ def run_self_test() -> int:
 
         rc, errs, _ = run_on(valid_txt.replace("| `default` | 2 | 2 | `File > Save`", "| `default` | 2 | 1 | `File > Save`"))
         check_case("duplicate-position-fails", rc == 1 and any("duplicate-position" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 2 | 2 | `File > Save`", "| `default` | 2 | 5 | `File > Save`"))
+        check_case("non-contiguous-order-fails", rc == 1 and any("non-contiguous-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Selection tool` | `yes` |", "| `Selection tool` | `no` |"))
+        check_case("missing-tool-default-fails", rc == 1 and any("missing-tool-default" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 |", "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 2 |"))
+        check_case("non-contiguous-tab-order-fails", rc == 1 and any("non-contiguous-tab-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace(
+            "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 2 | 2 | 2 | `New Document Height` | `NumberBox` | `null` | `dlg.new.height` | `Height` | `1080 px` | `Alt+H` | `OK, Cancel` | `same` | `built` | `driven` | `same` |  |",
+        ))
+        check_case("inconsistent-button-order-fails", rc == 1 and any("inconsistent-button-order" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("| `glossary:image-trace` |", "|  |"))
         check_case("missing-glossary-ref-fails", rc == 1 and any("missing-glossary-ref" in e for e in errs), f"errs={errs}")
