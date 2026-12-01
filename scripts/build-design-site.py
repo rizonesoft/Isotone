@@ -51,7 +51,6 @@ APPS = ["stilus", "gesso", "albumen"]
 GROUP_ORDER = ["Foundations", "Actions", "Inputs", "Navigation", "Data", "Shell", "Feedback", "Canvas"]
 PROSE_SECTIONS = [("shell-layout.md", "shell"), ("app-icons.md", "icons")]
 REPO_BLOB_ROOT = "https://github.com/rizonesoft/Isotone/blob/main/"
-REPO_BLOB = REPO_BLOB_ROOT + "docs/design/"
 
 
 # ---------------------------------------------------------------- helpers

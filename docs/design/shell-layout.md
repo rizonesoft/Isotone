@@ -58,7 +58,7 @@ The per-app summaries below show the shared shell anatomy; exact menu bars, item
 
 ### Gesso (raster)
 
-- Menus: File, Edit, Image, Layer, Select, Filter, View, Window, Help.
+- Menus: File, Edit, Image, Layer, Type, Select, Filter, View, Window, Help (Photoshop's top-level menus as recorded in `layout-maps/gesso.md`).
 - Tool rail in Photoshop's order: Move, Marquee, Lasso, Quick Selection / Magic Wand, Crop, Eyedropper | Healing, Brush, Clone Stamp, History Brush, Eraser, Gradient / Paint Bucket, Blur, Dodge | Pen, Type, Path Selection, Shape | Hand, Zoom | color chips, Quick Mask.
 - Dock (Photoshop's default arrangement): Color / Swatches, Properties / Adjustments, Layers / Channels / Paths, History.
 - Canvas: transparency shows the checkerboard at `checker-tile` 8px.

@@ -27,8 +27,12 @@ Every identified term has an explicit disposition below: `rename` (Isotone imple
 | `glossary:live-paint` | `Live Paint` | `Dynamic Paint` | Stilus | 0 / 24 / 0 | Adobe Illustrator branded feature name |
 | `glossary:puppet-warp` | `Puppet Warp` | `Mesh Pin Warp` | Gesso, Stilus | 13 / 9 / 0 | Adobe trademarked tool name |
 | `glossary:super-resolution` | `Super Resolution` | `AI Upscale` | Albumen, Gesso | 1 / 0 / 7 | Adobe Camera Raw branded feature name |
-| `glossary:adobe-fonts` | `Adobe Fonts` / `Typekit` | `System & Web Fonts` | Stilus, Gesso | 11 / 11 / 0 | Adobe font subscription service |
 | `glossary:cc-libraries` | `Creative Cloud Libraries` / `CC Libraries` / `Libraries` | `Brand Kit & Asset Library` | Stilus, Gesso | 27 / 54 / 0 | Adobe Creative Cloud service (local/open equivalent in Isotone) |
+| `glossary:isotone-color-picker` | `Adobe Color Picker` | `Isotone Color Picker` | Gesso, Stilus | 1 / 0 / 0 | Adobe branded dialog title (`PS-A-1430`) |
+| `glossary:isotone-raw-profiles` | `Adobe Raw` (`Adobe Color`, `Adobe Monochrome`, `Adobe Portrait`, `Adobe Landscape`, `Adobe Neutral`, `Adobe Vivid`, `Adobe Standard`, `Adobe Adaptive`) | `Isotone Raw` (`Isotone Color`, `Isotone Monochrome`, `Isotone Portrait`, `Isotone Landscape`, `Isotone Neutral`, `Isotone Vivid`, `Isotone Standard`, `Isotone Adaptive`) | Albumen, Gesso | 0 / 0 / 12 | Adobe Camera Raw branded profile family (`LR-0729`) |
+| `glossary:line-composer` | `Adobe Single-line Composer` / `Adobe Every-line Composer` | `Single-line Composer` / `Every-line Composer` | Gesso, Stilus, Folium | 2 / 2 / 0 | Adobe branded paragraph composition engine name |
+| `glossary:pdf-presets` | `Adobe PDF` / `Adobe PDF Presets` | `PDF` / `PDF Presets` | Stilus, Gesso, Folium | 2 / 8 / 0 | Adobe brand prefix on ISO standard PDF format |
+| `glossary:isotone-color-engine` | `Adobe ACE` | `Isotone Color Engine` | Gesso, Stilus, Albumen | 1 / 0 / 0 | Adobe Color Engine trademark |
 | `glossary:pantone` | `Pantone` | `Spot Color Swatches` | Stilus, Gesso | 1 / 1 / 0 | Third-party registered trademark requiring commercial license |
 | `glossary:photoshop` | `Adobe Photoshop` / `Photoshop` (in menus/hand-off) | `Gesso` | Stilus, Gesso, Albumen | 3248 / 20 / 24 | Adobe application trademark (`Edit in Photoshop` -> `Edit in Gesso`) |
 | `glossary:illustrator` | `Adobe Illustrator` / `Illustrator` (in menus/hand-off) | `Stilus` | Stilus, Gesso | 3 / 1377 / 0 | Adobe application trademark (`Edit in Illustrator` -> `Edit in Stilus`) |
@@ -48,16 +52,18 @@ Every identified term has an explicit disposition below: `rename` (Isotone imple
 | `Healing Brush`, `Spot Healing`, `Clone Stamp` | Gesso, Albumen | 49 / 0 / 0 | `keep-verbatim` -- standard retouching tool names |
 | `Liquify` | Gesso, Stilus | 81 / 9 / 0 | `keep-verbatim` -- universal mesh-distortion filter name |
 | `HDR Merge`, `Panorama`, `Denoise` | Albumen, Gesso | 9 / 0 / 55 | `keep-verbatim` -- standard photographic processing terms |
+| `Adobe RGB (1998)`, `Adobe Swatch Exchange (.ase)` | Stilus, Gesso, Albumen | standard | `keep-verbatim` -- standard ICC color space and interchange file format names |
 
 ## 3. Omitted proprietary Adobe ecosystem and cloud services (`Status: omitted`)
 
 | Reference term | Inventory hits (PS / AI / LR) | Disposition | Reason |
 | --- | :---: | --- | --- |
-| `Creative Cloud` / `Cloud Documents` | 24 / 18 / 1 | `omit-cloud-service` | `excluded:cloud` -- proprietary Adobe cloud storage and sync |
-| `Adobe Stock` | 10 / 7 / 4 | `omit-cloud-service` | `excluded:cloud` -- commercial Adobe stock marketplace |
+| `Creative Cloud` / `Cloud Documents` / `Adobe ID` | 24 / 18 / 1 | `omit-cloud-service` | `excluded:cloud` -- proprietary Adobe account, cloud storage, and sync |
+| `Adobe Fonts` / `Typekit` | 11 / 11 / 0 | `omit-cloud-service` | `excluded:cloud` -- Adobe font subscription activation/browsing omitted (`docs/parity/gesso-parity.md:1810-1820`); installed local fonts remain in the standard font picker |
+| `Adobe Stock` / `Adobe Exchange` | 10 / 7 / 4 | `omit-cloud-service` | `excluded:cloud` -- commercial Adobe stock and plugin marketplaces |
 | `Adobe Bridge` | 8 / 3 / 1 | `omit-cloud-service` | Replaced by Albumen browse-without-importing (`D04 T05 §1`) |
-| `Adobe Express`, `Adobe Fresco`, `Adobe Capture`, `Adobe Portfolio` | 13 / 8 / 50 | `omit-cloud-service` | `excluded:cloud` -- separate Adobe mobile/web companion services |
-| `Adobe Dimension`, `Adobe After Effects`, `Adobe Premiere` | 12 / 37 / 13 | `omit-cloud-service` | Separate external Adobe applications outside Isotone's local integrations |
+| `Adobe Express`, `Adobe Fresco`, `Adobe Capture`, `Adobe Portfolio`, `Adobe Substance` | 15 / 8 / 50 | `omit-cloud-service` | `excluded:cloud` -- separate Adobe mobile, web, and material cloud services |
+| `Adobe Dimension`, `Adobe After Effects`, `Adobe Premiere`, `Adobe Media Encoder` | 13 / 37 / 13 | `omit-cloud-service` | Separate external Adobe applications outside Isotone's local integrations |
 
 ## Maintenance rule
 
