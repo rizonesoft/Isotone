@@ -670,27 +670,49 @@ def validate_map(
             return set()
         out: set[str] = set()
 
-        def walk(node: object) -> None:
-            if isinstance(node, str):
-                t = norm_cap_token(node)
-                if t:
-                    out.add(t)
-            elif isinstance(node, list):
-                for item in node:
-                    walk(item)
-            elif isinstance(node, dict):
-                sc_v = node.get("shortcut")
-                ac_v = node.get("action")
-                if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
-                    out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
-                for dk, dv in node.items():
-                    if isinstance(dk, str):
-                        tk = norm_cap_token(dk)
-                        if tk:
-                            out.add(tk)
-                    walk(dv)
+        def extract_dict_record(d: dict[object, object]) -> None:
+            sc_v = d.get("shortcut")
+            ac_v = d.get("action")
+            if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
+                out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
+                return
+            tl_v = d.get("tool")
+            ct_v = d.get("control")
+            if isinstance(tl_v, str) and isinstance(ct_v, str) and tl_v.strip() and ct_v.strip():
+                out.add(norm_cap_token(f"{tl_v} > {ct_v}"))
+                return
+            dg_v = d.get("dialog")
+            if isinstance(dg_v, str) and isinstance(ct_v, str) and dg_v.strip() and ct_v.strip():
+                out.add(norm_cap_token(f"{dg_v} > {ct_v}"))
+                return
+            pn_v = d.get("panel")
+            it_v = d.get("item") or d.get("label") or d.get("control")
+            if isinstance(pn_v, str) and isinstance(it_v, str) and pn_v.strip() and it_v.strip():
+                out.add(norm_cap_token(f"{pn_v} > {it_v}"))
+                return
+            for single_key in ("path", "name", "tool", "panel"):
+                sv = d.get(single_key)
+                if isinstance(sv, str) and sv.strip():
+                    out.add(norm_cap_token(sv))
+                    return
+            # Mapping of parent name -> list of child strings (e.g. {"Selection tool": ["X coordinate"]})
+            for dk, dv in d.items():
+                if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                    pk = dk.strip()
+                    for child in dv:
+                        if isinstance(child, str) and child.strip():
+                            out.add(norm_cap_token(f"{pk} > {child}"))
 
-        walk(val)
+        if isinstance(val, list):
+            for item in val:
+                if isinstance(item, str):
+                    t = norm_cap_token(item)
+                    if t:
+                        out.add(t)
+                elif isinstance(item, dict):
+                    extract_dict_record(item)
+        elif isinstance(val, dict):
+            extract_dict_record(val)
         return out
     if "part sources" not in header:
         add(1, "missing-header", "missing required '- **Part sources:**' header")
@@ -822,6 +844,7 @@ def validate_map(
 
     # Pass A: collect declared targets strictly by owning part
     declared_tools: set[str] = set()
+    tool_id_to_ref_name: dict[str, str] = {}
     declared_panels: set[str] = set()
     global_action_ids: set[str] = set()  # Parts 1, 2, 4 only
     dialog_control_ids: dict[str, set[str]] = defaultdict(set)  # Dialog id -> {Our id}
@@ -835,6 +858,9 @@ def validate_map(
                 global_action_ids.add(our_id)
             if row.part == "Tools":
                 declared_tools.add(our_id)
+                t_ref = c.get("Tool", "")
+                if t_ref and not is_null(t_ref):
+                    tool_id_to_ref_name[our_id] = t_ref
             if row.part == "Panels" and c.get("Item kind", "") == "panel":
                 declared_panels.add(c.get("Panel", ""))
             if row.part == "Dialogs" and c.get("Dialog id", "") and not is_null(c.get("Dialog id", "")):
@@ -925,8 +951,12 @@ def validate_map(
                         if tl and not is_null(tl):
                             ref_key = tl
                     elif part == "Options bar":
+                        tid = c.get("Tool id", "")
                         ct = c.get("Control", "")
-                        if ct and not is_null(ct):
+                        t_ref = tool_id_to_ref_name.get(tid, tid)
+                        if t_ref and ct and not is_null(t_ref) and not is_null(ct):
+                            ref_key = f"{t_ref} > {ct}"
+                        elif ct and not is_null(ct):
                             ref_key = ct
                     elif part == "Panels":
                         pn = c.get("Panel", "")
@@ -934,10 +964,18 @@ def validate_map(
                         ol = c.get("Our label", "")
                         if ik == "panel" and pn and not is_null(pn):
                             ref_key = pn
-                        elif pn and ol and not is_null(ol):
-                            ref_key = f"{pn} > {ol}"
                         elif pn and not is_null(pn):
-                            ref_key = pn
+                            child_name = ""
+                            if ol and not is_null(ol):
+                                child_name = ol
+                            elif inv_id and inv_id in inventory:
+                                feat = inventory[inv_id].feature.strip()
+                                for pref in (f"{pn}:", f"{pn} "):
+                                    if feat.lower().startswith(pref.lower()):
+                                        feat = feat[len(pref):].strip()
+                                        break
+                                child_name = feat
+                            ref_key = f"{pn} > {child_name}" if child_name else f"{pn} > {inv_id or '(unknown)'}"
                     elif part == "Dialogs":
                         dg = c.get("Dialog", "")
                         ct = c.get("Control", "")
@@ -1726,7 +1764,7 @@ def run_self_test() -> int:
                 "Edit > Save",
             ],
             "Tools": ["Selection tool", "Rectangle tool", "Ellipse tool"],
-            "Options bar": ["X coordinate"],
+            "Options bar": ["Selection tool > X coordinate"],
             "Panels": [
                 "Layers",
                 "Magic Wand",
@@ -1896,6 +1934,38 @@ def run_self_test() -> int:
         check_case(
             "uncaptured-dialog-control-wrong-dialog-fails",
             rc == 1 and any("unsupported-driven-source" in e and "New Document > New Document Width" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Options bar bound-pair provenance: Rectangle tool capture must NOT certify Selection tool's X coordinate!
+        bad_opt_parts: dict[str, object] = dict(full_capture_parts)
+        bad_opt_parts["Options bar"] = [{"tool": "Rectangle tool", "control": "X coordinate"}]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": bad_opt_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "uncaptured-options-bar-wrong-tool-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "Selection tool > X coordinate" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Omitted panel child provenance: parent-only capture must NOT certify omitted panel child AI-0107!
+        omitted_child_map = valid_txt.replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | `null` | `no` | `panel-menu` | `AI-0107` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same` | `operator decision 2026-09-26` |",
+        )
+        parent_only_panels = dict(full_capture_parts)
+        parent_only_panels["Panels"] = [p for p in full_capture_parts["Panels"] if p != "Magic Wand > Tolerance"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": parent_only_panels}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(omitted_child_map)
+        check_case(
+            "uncaptured-omitted-panel-child-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "magic wand > tolerance" in e.lower() for e in errs),
             f"errs={errs}",
         )
 
