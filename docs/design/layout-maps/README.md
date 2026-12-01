@@ -173,7 +173,7 @@ Example row:
 
 ### 7. Shortcuts
 
-Shortcuts not attached to a menu item (canvas gestures, tool modifiers, panel shortcuts) plus alternative shortcut profiles (such as CorelDRAW in `stilus.md`). Columns: `Context | Profile | Ref order | Order | Shortcut | Inventory id | Our id | Action | Status | Availability | Source | Baseline note | Notes`.
+Default-profile shortcuts not attached to a menu item, tool, panel, or dialog control (canvas gestures and tool modifiers), plus every alternative shortcut profile override (such as CorelDRAW in `stilus.md`, including alternative-profile overrides of menu, tool, panel, or dialog bindings; default-profile panel shortcuts live in Part 4 `Panels`). Columns: `Context | Profile | Ref order | Order | Shortcut | Inventory id | Our id | Action | Status | Availability | Source | Baseline note | Notes`.
 
 Example row:
 
