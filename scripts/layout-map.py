@@ -458,9 +458,15 @@ def _where_names_declared_panel(where_lower: str, known_panels: set[str]) -> boo
             continue
         for p in panel_names:
             if p not in MAIN_MENU_NAME_SET:
-                if alt == p or re.match(
-                    rf"^{re.escape(p)}(?:\s+(?:context\s+menus?|menus?|header|footer|button|buttons|icon|bar|list|options|tab|controls?|popup|dropdown|quick\s+actions)\b|\s*>)",
-                    alt,
+                if (
+                    alt == p
+                    or alt.endswith(f"> {p}")
+                    or alt.startswith(f"{p} (")
+                    or alt.startswith(f"{p} on ")
+                    or re.match(
+                        rf"^{re.escape(p)}(?:\s+(?:context\s+menus?|menus?|header|footer|button|buttons|icon|bar|list|options|tab|controls?|popup|dropdown|quick\s+actions)\b|\s*>)",
+                        alt,
+                    )
                 ):
                     return True
             elif re.match(rf"^{re.escape(p)}\s+context\s+menus?\b", alt):
@@ -471,7 +477,9 @@ def _where_names_declared_panel(where_lower: str, known_panels: set[str]) -> boo
     return False
 
 
-def infer_expected_parts(kind: str, where: str, known_panels: set[str] | None = None) -> set[str]:
+def infer_expected_parts(
+    kind: str, where: str, known_panels: set[str] | None = None, parent_panel: str = ""
+) -> set[str]:
     """Derive mandatory target part(s). Dialogs/Preferences -> Dialogs; Control panel -> Options bar/Panels; panel-only -> Panels."""
     k = kind.strip().lower()
     w = where.strip().lower()
@@ -488,10 +496,13 @@ def infer_expected_parts(kind: str, where: str, known_panels: set[str] | None = 
         return {"Panels"}
 
     has_control_bar = "control panel" in w or "options bar" in w or "control bar" in w
-    has_panel = "panel" in w or "properties" in w or (
-        bool(known_panels) and _where_names_declared_panel(w, known_panels)
-    )
     has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(MAIN_MENU_BAR_RE.search(w))
+    has_panel = (
+        "panel" in w
+        or "properties" in w
+        or (bool(known_panels) and _where_names_declared_panel(w, known_panels))
+        or (bool(parent_panel) and not has_main_menu and "context menu" not in w and "toolbar" not in w and "tool rail" not in w and "shortcuts" not in w)
+    )
     if has_control_bar and not has_main_menu:
         return {"Options bar", "Panels"} if has_panel else {"Options bar"}
     if has_panel and not has_main_menu:
@@ -582,7 +593,7 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
                 current_panel_from_match = False
         parsed_entries.append((inv_id, feature, kind_l, where, current_panel_ctx, recent_panel_ctx))
     for inv_id, feature, kind_l, where, parent_p, recent_p in parsed_entries:
-        expected = infer_expected_parts(kind_l, where, known_panels=declared_panels)
+        expected = infer_expected_parts(kind_l, where, known_panels=declared_panels, parent_panel=parent_p)
         if kind_l in SURFACE_KINDS or expected:
             if not expected:
                 expected = {"Menus", "Tools", "Options bar", "Panels", "Dialogs", "Shortcuts"}
@@ -2787,6 +2798,43 @@ def run_self_test() -> int:
         )
         rc, errs, _ = run_on(kw_in_panels, inv_text=kw_inv)
         check_case("panel-context-menu-in-panels-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # 4e. Panel tab commands (AI-0657 Materials tab, AI-0659 Graphics tab under 3D and Materials) require Panels and reject Menus-only
+        tab_inv = (
+            BASE_INVENTORY
+            + "\n## Effects: 3D and Materials\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `AI-0647` | 3D and Materials panel | panel | Window > 3D and Materials |\n"
+            + "| `AI-0657` | Add Adobe Substance material | command | Materials tab |\n"
+            + "| `AI-0659` | Add graphic symbol to 3D surface | command | Graphics tab |\n"
+        )
+        tab_in_menu = valid_txt.replace("`AI-0960`", "`AI-0657`")
+        rc, errs, _ = run_on(tab_in_menu, inv_text=tab_inv)
+        check_case(
+            "panel-tab-commands-in-menus-fails",
+            rc == 1 and any("wrong-inventory-part" in e and "AI-0657" in e for e in errs),
+            f"errs={errs}",
+        )
+        tab_parts = dict(full_capture_parts)
+        tab_parts["Panels"] = list(full_capture_parts["Panels"]) + [
+            "3D and Materials",
+            "3D and Materials > Add Adobe Substance material",
+            "3D and Materials > Add graphic symbol to 3D surface",
+        ]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": tab_parts}),
+            encoding="utf-8",
+        )
+        tab_in_panels = valid_txt.replace(
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `3D and Materials` | `right` | 1 | 4 | 1 | 1 | `no` | `panel` | `AI-0647` | `panel.3d_materials` | `3D and Materials` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `3D and Materials` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `AI-0657` | `panel.3d_materials.add_substance` | `Add Adobe Substance material` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `3D and Materials` | `right` | 1 | 4 | 3 | 3 | `no` | `panel-menu` | `AI-0659` | `panel.3d_materials.add_graphic` | `Add graphic symbol to 3D surface` | `null` | `same` | `built` | `driven` | `same` |  |",
+        )
+        rc, errs, _ = run_on(tab_in_panels, inv_text=tab_inv)
+        check_case("panel-tab-commands-in-panels-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
         (cap_dir / "illustrator-30.8.json").write_text(
             json.dumps({"program": "Illustrator", "version": "30.8", "parts": full_capture_parts}),
             encoding="utf-8",
