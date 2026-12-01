@@ -50,7 +50,7 @@ track: N3
 |   1   |   §1    | Undo for resize and rotate, and driven console-log proof       | D00 T07 §4, D02 T02 §3, D01 T22 §2                                                                 |  [ ]   |
 |   2   |   §2    | Modular native app controllers and command groups              | D00 T07 §4, D02 T02 §1, D01 T25 §3                                                                 |  [ ]   |
 |   3   |   §3    | Clipboard and the Edit menu                                    | §2, D02 T02 §3, D02 T04 §1, D01 T02 §4, D01 T22 §2, D01 T25 §3                                     |  [ ]   |
-|   4   |   §4    | Property edits are undo steps                                  | §2, D01 T22 §2                                                                                     |  [ ]   |
+|   4   |   §4    | Property edits are undo steps                                  | §2, D01 T22 §2, D01 T28 §3                                                                         |  [ ]   |
 |   5   |   §5    | Every menu command works or names its owner                    | §3, §4, D02 T02 §4, D02 T02 §5, D02 T02 §6, D02 T02 §8, D02 T04 §1, D02 T04 §4, D02 T04 §5, D01 T22 §2, D01 T25 §3 |  [ ]   |
 |   6   |   §6    | The main window follows the Illustrator layout map             | §5, D01 T13 §3, D01 T13 §6, D02 T02 §8, D01 T22 §2, D01 T25 §3                                     |  [ ]   |
 
@@ -117,16 +117,16 @@ Cut, Copy, Paste, Duplicate, Delete, and Select All operate through `isotone::st
 
 Every options-bar and properties-panel setter routes through `PropertyChangeCommand` with a 1-second `try_merge` window so scrubbing a number box produces one undo entry and one structured audit log line instead of dozens.
 
-**Exceed:** Live 120 FPS canvas preview during continuous number-box scrubbing that coalesces into a single exact undo entry and single audit log line on release (proved by `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog`).
+**Exceed:** Live 120 FPS presented canvas preview during continuous number-box scrubbing that coalesces into a single exact undo entry and single audit log line on release (proved by `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog` and presented frame measurement `PropertyChangeCommand.ScrubMaintains120FpsPresented` via `D01 T28 §3`).
 
 **Fidelity:** no surface of its own (property command and merge behavior wired into options bar and properties panel).
 **Needs:** Windows host (build/test)
-**Requires:** display-session -- driving a number-box scrub and Ctrl+Z needs an interactive desktop
+**Requires:** display-session -- driving a number-box scrub, measuring presented FPS, and testing Ctrl+Z needs an interactive desktop
 
-- [ ] Add `PropertyChangeCommand` (`native/stilus/core/commands/property_change_command.h`/`.cpp`) with 1-second `try_merge` on `(element_id, property_name)` and route every document/element property setter (width, height, X, Y, rotation, opacity, fill, stroke, stroke width, corner radius, name) through it, logging one Information line per committed/merged edit. Done when: `PropertyChangeCommand.ExecuteUndoRedoAndMerge` and `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog` pass.
+- [ ] Add `PropertyChangeCommand` (`native/stilus/core/commands/property_change_command.h`/`.cpp`) with 1-second `try_merge` on `(element_id, property_name)`, route every document/element property setter (width, height, X, Y, rotation, opacity, fill, stroke, stroke width, corner radius, name) through it logging one Information line per committed/merged edit, and add `PropertyChangeCommand.ScrubMaintains120FpsPresented` measuring presented frames via `D01 T28 §3` during a continuous scrub (failing if presented FPS drops below 120 FPS). Done when: `PropertyChangeCommand.ExecuteUndoRedoAndMerge`, `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog`, and `PropertyChangeCommand.ScrubMaintains120FpsPresented` pass.
 - [ ] Commit: `"stilus: every property edit is one merged undo step"`
 
-**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "PropertyChangeCommand"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; driven run via `D01 T22 §2` scrubs a rectangle's width, changes its fill, and presses Ctrl+Z twice restoring both exactly with two audit log entries (quoted). Cheaper substitute that fails: one undo snapshot per keystroke or direct model mutation bypassing commands.
+**Test checkpoint:** Unit test, benchmark, and driven run with evidence: `ctest --preset x64-release -R "PropertyChangeCommand"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; driven run via `D01 T22 §2` and `D01 T28 §3` scrubs a rectangle's width measuring presented FPS (failing below 120 FPS, quoted), changes its fill, and presses Ctrl+Z twice restoring both exactly with two audit log entries (quoted). Cheaper substitute that fails: one undo snapshot per keystroke, direct model mutation bypassing commands, or omitting presented frame rate measurement during the scrub.
 
 ## 5. Every Menu Command Works or Names Its Owner
 

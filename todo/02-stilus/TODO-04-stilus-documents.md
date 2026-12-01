@@ -52,7 +52,7 @@ track: N4
 | Order | Section | Deliverable                                            | Depends On                                                          | Status |
 | :---: | :-----: | ------------------------------------------------------ | ------------------------------------------------------------------- | :----: |
 |   1   |   §1    | Atomic save on isotone::core::Save and dirty tracking  | D00 T07 §4, D01 T19 §1, D02 T02 §2, D01 T22 §2, D01 T25 §3          |  [ ]   |
-|   2   |   §2    | SVG round-trip fidelity fixtures                       | D00 T07 §4, D00 T03 §1, D02 T02 §2                                  |  [ ]   |
+|   2   |   §2    | SVG round-trip fidelity fixtures                       | D00 T07 §4, §1, D00 T03 §1, D02 T02 §2                              |  [ ]   |
 |   3   |   §3    | PNG and JPEG export                                    | §2, D02 T03 §2, D01 T18 §1, D01 T22 §2, D01 T25 §3                  |  [ ]   |
 |   4   |   §4    | PDF export                                             | §3, D01 T22 §2, D01 T25 §3                                          |  [ ]   |
 |   5   |   §5    | Recent files, autosave, and crash recovery             | §1, D01 T02 §2, D01 T19 §3, D01 T19 §4, D01 T19 §5, D01 T22 §2, D01 T25 §3 |  [ ]   |
