@@ -150,10 +150,13 @@ APP_REFERENCE_SPEC: dict[str, tuple[str, str]] = {
     "albumen": ("lightroom classic", "lightroom-classic-"),
 }
 
-MAIN_MENU_PREFIX_RE = re.compile(
-    r"\b(?:file|edit|image|layer|type|select|filter|effect|object|view|window|help|photo|library|develop|metadata|settings)\s*>",
-    re.IGNORECASE,
+MAIN_MENU_NAMES = (
+    "file|edit|image|layer|type|select|filter|effect|object|view|window|help|"
+    "plugins|3d|photo|library|develop|metadata|settings|tools|mask|map|book|"
+    "slideshow|print|web|presets"
 )
+MAIN_MENU_PREFIX_RE = re.compile(rf"\b(?:{MAIN_MENU_NAMES})\s*>", re.IGNORECASE)
+MAIN_MENU_BAR_RE = re.compile(rf"\b(?:{MAIN_MENU_NAMES}|top-level|main)\s+menu\b", re.IGNORECASE)
 
 
 @dataclass
@@ -251,16 +254,22 @@ def is_empty_or_null(val: str) -> bool:
 
 def parse_positive_int(val: str) -> int | None:
     s = strip_md(val)
-    if re.fullmatch(r"[1-9]\d*", s):
-        return int(s)
+    if re.fullmatch(r"[1-9]\d*", s) and len(s) <= 12:
+        try:
+            return int(s)
+        except ValueError:
+            return None
     return None
 
 
 def parse_version_tuple(ver: str) -> tuple[int, ...] | None:
     nums = re.findall(r"\d+", ver)
-    if not nums:
+    if not nums or any(len(x) > 12 for x in nums):
         return None
-    return tuple(int(x) for x in nums)
+    try:
+        return tuple(int(x) for x in nums)
+    except ValueError:
+        return None
 
 
 def validate_shortcut_syntax(shortcut: str) -> bool:
@@ -427,7 +436,7 @@ def required_maps_from_todo13(todo_dir: Path) -> set[str]:
                 status_col = lower.index("status")
             continue
         if len(cols) > max(sec_col, status_col):
-            sm = re.fullmatch(r"§(\d+)", cols[sec_col])
+            sm = re.fullmatch(r"§(\d{1,6})", cols[sec_col])
             if sm and cols[status_col].lower() == "[x]":
                 sec = int(sm.group(1))
                 if sec in REQUIRED_MAP_SECTIONS:
@@ -453,9 +462,7 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
 
     has_control_bar = "control panel" in w or "options bar" in w or "control bar" in w
     has_panel = "panel" in w or "properties" in w
-    has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(re.search(r"\b(?:top-level|main)\s+menu\b", w)) or (
-        "menu" in w and "panel menu" not in w and "context menu" not in w
-    )
+    has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(MAIN_MENU_BAR_RE.search(w))
     if has_control_bar and not has_main_menu:
         return {"Options bar", "Panels"} if has_panel else {"Options bar"}
     if has_panel and not has_main_menu:
@@ -2694,6 +2701,16 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(pfinder_in_menu)
         check_case("panel-menu-cmd-in-menus-fails", rc == 1 and any("wrong-inventory-part" in e and "AI-0202" in e for e in errs), f"errs={errs}")
 
+        # 4b. Panel-local 'font menus' (AI-0407) placed ONLY in Menus must fail mandatory Panels coverage
+        font_inv = BASE_INVENTORY + "| `AI-0407` | Font browser | behavior | Character / Properties / Control font menus |\n"
+        font_in_menu = valid_txt.replace("`AI-0960`", "`AI-0407`")
+        rc, errs, _ = run_on(font_in_menu, inv_text=font_inv)
+        check_case(
+            "panel-font-menus-in-menus-fails",
+            rc == 1 and any("wrong-inventory-part" in e and "AI-0407" in e for e in errs),
+            f"errs={errs}",
+        )
+
         # 5. Aliased physical shortcuts (Ctrl+Esc vs Ctrl+Escape) collide
         alias_clash = valid_txt.replace("`Ctrl+N`", "`Ctrl+Esc`").replace("`Ctrl+S`", "`Ctrl+Escape`")
         rc, errs, _ = run_on(alias_clash)
@@ -2718,6 +2735,17 @@ def run_self_test() -> int:
         same_ver_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-30.8` |")
         rc, errs, _ = run_on(same_ver_rem)
         check_case("removed-in-same-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        huge_ver_rem = valid_txt.replace(
+            "| `omitted` | `n/a` | `driven` | `same` |",
+            f"| `omitted` | `n/a` | `driven` | `removed-in-1.{'9' * 4301}` |",
+        )
+        rc, errs, _ = run_on(huge_ver_rem)
+        check_case(
+            "oversized-removed-in-version-reports-diagnostic",
+            rc == 1 and any("stale-baseline-note" in e for e in errs),
+            f"errs={errs}",
+        )
 
         moved_no_note = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
             "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same-in-31.0` |  |",
