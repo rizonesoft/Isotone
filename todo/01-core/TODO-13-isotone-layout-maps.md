@@ -60,7 +60,7 @@ track: C13
 | :---: | :-----: | ------------------------------------------------------ | -------------------------- | :----: |
 |   1   |   §1    | The layout-map format, glossary, and binding rule      | D00 T07 §4                 |  [x]   |
 |   2   |   §2    | The layout-map checker                                 | §1                         |  [ ]   |
-|   3   |   §7    | Every layout and dialog section cites its map          | §1                         |  [ ]   |
+|   3   |   §7    | Every layout and dialog section cites its map          | §1                         |  [x]   |
 |   4   |   §3    | The Stilus map from a driven Illustrator run           | §2                         |  [ ]   |
 |   5   |   §6    | The shared C++23 layout conformance test helpers       | §2, D01 T01 §1             |  [ ]   |
 |   6   |   §4    | The Gesso map from a driven Photoshop run              | §3                         |  [ ]   |
@@ -189,6 +189,9 @@ The maps only steer the apps if the sections that build menus, tools, options ba
 - [x] Commit: `"todo: every menu, tool, panel, and dialog section cites its app's layout map"`
 
 **Test checkpoint:** Unit test and static analysis: `python scripts/todo-graph.py self-test` reports `0 failed` with the new menu, tool, panel, and dialog cases; `python scripts/todo-graph.py validate` exits 0; removing the map from one menu section and one dialog section fails `validate` with `design-layout-map-missing` naming each (quoted, then restored). Cheaper substitute that fails: exempting dialogs or leaving map citation as an unchecked README note.
+
+> **Verified:** 2026-12-01 | §7 | 6c40f5339a30516ef8bbdce4bd6bbaa068470691
+> **Review:** `docs/reviews/d01-t13-s7.json`
 
 ## Verification
 
