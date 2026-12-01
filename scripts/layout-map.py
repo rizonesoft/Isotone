@@ -584,6 +584,8 @@ def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: st
                     is_explicit = True
                 else:
                     chosen = crumbs[0]
+                    if len(crumbs) >= 2 and chosen.lower() not in NON_PANEL_LOCATION_WORDS:
+                        is_explicit = True
             has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
             chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
             # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
@@ -608,12 +610,12 @@ def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: st
                 target_set.add(p)
     if explicit_out:
         return explicit_out
-    out = set(implicit_out)
     if parent_panel:
         pp = re.sub(r"\s+", " ", parent_panel).strip().lower()
         if pp and pp not in NON_PANEL_LOCATION_WORDS:
-            out.add(pp)
-    if feature:
+            return {pp}
+    out = set(implicit_out)
+    if not out and feature:
         feat_m = re.match(r"^(.+?)\s+panel\b", strip_md(feature).strip(), flags=re.IGNORECASE)
         if feat_m:
             fp = re.sub(r"\s+", " ", feat_m.group(1)).strip().lower()
@@ -2264,6 +2266,7 @@ def run_self_test() -> int:
             + "| `LR-0383` | Metadata panel | panel | Library right |\n"
             + "| `LR-0386` | Metadata panel view EXIF | panel-option | View menu |\n"
             + "| `LR-0398` | Field Filename | panel-option | File section |\n"
+            + "| `LR-0402` | Field Title | panel-option | Basic |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2279,6 +2282,9 @@ def run_self_test() -> int:
             "Metadata",
             "Metadata > panel view EXIF",
             "Metadata > Field Filename",
+            "Metadata > Field Title",
+            "Basic",
+            "Basic > Field Title",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2304,11 +2310,25 @@ def run_self_test() -> int:
             "| `default` | `Metadata` | `right` | 1 | 8 | 1 | 1 | `no` | `panel` | `LR-0383` | `panel.metadata` | `Metadata` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Metadata` | `right` | 1 | 8 | 2 | 2 | `no` | `panel-menu` | `LR-0386` | `panel.metadata.exif` | `Metadata panel view EXIF` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Metadata` | `right` | 1 | 8 | 3 | 3 | `no` | `panel-menu` | `LR-0398` | `panel.metadata.filename` | `Field Filename` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Metadata` | `right` | 1 | 8 | 4 | 4 | `no` | `panel-menu` | `LR-0402` | `panel.metadata.title` | `Field Title` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Color Grading` | `right` | 1 | 9 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Color Grading` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving LR-0402 (Metadata panel's local 'Basic' group) to the distinct 'Basic' panel under same-in-31.0 must FAIL!
+        moved_title_to_basic = unchanged_sub_v31.replace(
+            "| `default` | `Metadata` | `right` | 1 | 8 | 4 | 4 | `no` | `panel-menu` | `LR-0402` | `panel.metadata.title` | `Field Title` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Basic` | `right` | 1 | 10 | 1 | 1 | `no` | `panel` | `null` | `panel.basic` | `Basic` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Basic` | `right` | 1 | 10 | 2 | 2 | `no` | `panel-menu` | `LR-0402` | `panel.metadata.title` | `Field Title` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_title_to_basic, inv_text=subpath_inv)
+        check_case(
+            "cross-version-metadata-basic-group-move-to-basic-panel-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "LR-0402" in e for e in errs),
+            f"errs={errs}",
+        )
 
         (cap_dir / "illustrator-31.0.json").write_text(
             json.dumps({"program": "Illustrator", "version": "31.0", "parts": full_capture_parts}),
