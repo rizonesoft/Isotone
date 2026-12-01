@@ -1217,14 +1217,24 @@ def validate_map(
                 else:
                     mapped_inv_parts[inv_id].add(part)
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
-                        inv_feat_norm = normalize_label(inv_row.feature)
-                        ref_norm = normalize_label(ref_val)
-                        if inv_feat_norm and ref_norm and inv_feat_norm not in ref_norm and ref_norm not in inv_feat_norm:
-                            add(
-                                row.line,
-                                "unreconciled-version-change",
-                                f"'{ref_val}' differs from baseline '{inv_row.feature}' ({inv_id}) under version mismatch; use moved-in-{captured_ver} or renamed-in-{captured_ver}",
-                            )
+                        if part == "Panels" and c.get("Item kind", "") != "panel":
+                            panel_norm = normalize_label(ref_val)
+                            where_norm = normalize_label(inv_row.where)
+                            if panel_norm and where_norm and panel_norm not in where_norm:
+                                add(
+                                    row.line,
+                                    "unreconciled-version-change",
+                                    f"panel '{ref_val}' differs from baseline location '{inv_row.where}' ({inv_id}) under version mismatch; use moved-in-{captured_ver} or renamed-in-{captured_ver}",
+                                )
+                        else:
+                            inv_feat_norm = normalize_label(inv_row.feature)
+                            ref_norm = normalize_label(ref_val)
+                            if inv_feat_norm and ref_norm and inv_feat_norm not in ref_norm and ref_norm not in inv_feat_norm:
+                                add(
+                                    row.line,
+                                    "unreconciled-version-change",
+                                    f"'{ref_val}' differs from baseline '{inv_row.feature}' ({inv_id}) under version mismatch; use moved-in-{captured_ver} or renamed-in-{captured_ver}",
+                                )
 
         # Own row checks in Terminology
         if part == "Terminology" and status == "own":
@@ -2097,16 +2107,36 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="Terminology: driven: sources/illustrator-30.8.json"))
         check_case("foreign-panel-record-in-terminology-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
-        # Cross-version panel child moved to a different parent panel without moved-in-<ver> must fail unreconciled-version-change
-        moved_panel_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
-            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
-            "| `default` | `Layers` | `right` | 1 | 1 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        # Cross-version panel child: unchanged real-shape AI-0834 ('Reverse Order' in 'Layers panel menu') passes, moving it to Magic Wand fails
+        rev_inv = BASE_INVENTORY + "| `AI-0834` | Reverse Order | panel-menu | Layers panel menu |\n"
+        v31_panels_ok = dict(full_capture_parts)
+        v31_panels_ok["Panels"] = list(full_capture_parts["Panels"]) + ["Layers > Reverse Order", "Magic Wand > Reverse Order"]
+        (cap_dir / "illustrator-31.0.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "31.0", "parts": v31_panels_ok}),
+            encoding="utf-8",
         )
-        rc, errs, _ = run_on(moved_panel_v31)
+        unchanged_panel_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `default` | `Layers` | `right` | 1 | 1 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `F7` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Layers` | `right` | 1 | 1 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `F7` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Layers` | `right` | 1 | 1 | 2 | 2 | `no` | `panel-menu` | `AI-0834` | `panel.layers.reverse_order` | `Reverse Order` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(unchanged_panel_v31, inv_text=rev_inv)
+        check_case("cross-version-panel-child-unchanged-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        moved_rev_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 3 | 3 | `no` | `panel-menu` | `AI-0834` | `panel.layers.reverse_order` | `Reverse Order` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_rev_v31, inv_text=rev_inv)
         check_case(
             "cross-version-panel-child-parent-move-fails",
-            rc == 1 and any("unreconciled-version-change" in e and "AI-0107" in e for e in errs),
+            rc == 1 and any("unreconciled-version-change" in e and "AI-0834" in e for e in errs),
             f"errs={errs}",
+        )
+        (cap_dir / "illustrator-31.0.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "31.0", "parts": full_capture_parts}),
+            encoding="utf-8",
         )
 
         (cap_dir / "illustrator-30.8.json").write_text(
