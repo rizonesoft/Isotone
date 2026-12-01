@@ -660,6 +660,34 @@ def validate_map(
     # Track whether header declares valid driven capture(s) (global or per-part)
     has_valid_driven_capture = False
     driven_parts_declared: set[str] = set()
+    captured_items_by_part: dict[str, set[str]] = defaultdict(set)
+
+    def norm_cap_token(s: str) -> str:
+        return re.sub(r"\s+", " ", s.strip().lower())
+
+    def extract_capture_items(val: object) -> set[str]:
+        if not isinstance(val, (list, dict)):
+            return set()
+        out: set[str] = set()
+
+        def walk(node: object) -> None:
+            if isinstance(node, str):
+                t = norm_cap_token(node)
+                if t:
+                    out.add(t)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+            elif isinstance(node, dict):
+                for dk, dv in node.items():
+                    if isinstance(dk, str):
+                        tk = norm_cap_token(dk)
+                        if tk:
+                            out.add(tk)
+                    walk(dv)
+
+        walk(val)
+        return out
     if "part sources" not in header:
         add(1, "missing-header", "missing required '- **Part sources:**' header")
     else:
@@ -704,38 +732,47 @@ def validate_map(
                 cap_prog = str(cap_obj.get("program", "")).lower()
                 cap_json_ver = str(cap_obj.get("version", ""))
                 part_lookup = {p.lower(): p for p in PART_SHORT.values()}
-                captured_parts: set[str] = set()
+                captured_part_items: dict[str, set[str]] = {}
                 parts_obj = cap_obj.get("parts")
                 if isinstance(parts_obj, dict):
                     for pk, pv in parts_obj.items():
-                        if pv and str(pk).strip().lower() in part_lookup:
-                            captured_parts.add(part_lookup[str(pk).strip().lower()])
+                        pk_l = str(pk).strip().lower()
+                        if pk_l in part_lookup:
+                            items_found = extract_capture_items(pv)
+                            if items_found:
+                                captured_part_items.setdefault(part_lookup[pk_l], set()).update(items_found)
                 for tk, tv in cap_obj.items():
-                    if tv and str(tk).strip().lower() in part_lookup:
-                        captured_parts.add(part_lookup[str(tk).strip().lower()])
+                    tk_l = str(tk).strip().lower()
+                    if tk_l in part_lookup:
+                        items_found = extract_capture_items(tv)
+                        if items_found:
+                            captured_part_items.setdefault(part_lookup[tk_l], set()).update(items_found)
                 if expected_ref_prog and expected_ref_prog not in cap_prog:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' program '{cap_obj.get('program')}' does not match '{expected_ref_prog}'")
                     continue
                 if captured_ver and cap_json_ver != captured_ver:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' version '{cap_json_ver}' does not match captured version '{captured_ver}'")
                     continue
-                if not captured_parts:
-                    add(src_line, "bad-source", f"driven capture '{raw_p}' has no non-empty captured parts matching the 7 layout-map parts")
+                if not captured_part_items:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' has no non-empty captured part arrays/objects matching the 7 layout-map parts")
                     continue
 
                 has_valid_driven_capture = True
                 # Inspect the segment immediately preceding 'driven:' (after any ';' or ',')
                 seg_before = re.split(r"[;,]", src_val[: dm.start()])[-1].strip().lower()
                 if not seg_before or re.fullmatch(r"(?:all|default)\s*:?", seg_before):
-                    # Credit ONLY parts actually captured in the JSON, never uncaptured parts.
-                    driven_parts_declared.update(captured_parts)
+                    # Credit ONLY parts and captured items actually present in the JSON.
+                    for cp_name, cp_items in captured_part_items.items():
+                        driven_parts_declared.add(cp_name)
+                        captured_items_by_part[cp_name].update(cp_items)
                 else:
                     matched_part = False
                     for p_short in PART_SHORT.values():
                         if re.fullmatch(rf"{re.escape(p_short.lower())}\s*[:(]?", seg_before):
                             matched_part = True
-                            if p_short in captured_parts:
+                            if p_short in captured_part_items:
                                 driven_parts_declared.add(p_short)
+                                captured_items_by_part[p_short].update(captured_part_items[p_short])
                             else:
                                 add(src_line, "bad-source", f"driven capture '{raw_p}' does not contain captured data for declared part '{p_short}'")
                     if not matched_part:
@@ -871,6 +908,50 @@ def validate_map(
             if src == "driven":
                 if not has_valid_driven_capture or part not in driven_parts_declared:
                     add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for {part}, but header Part sources declares no valid driven capture for {part}")
+                elif status in ("same", "renamed", "omitted") and not baseline_note.startswith("removed-in-"):
+                    # Verify this specific reference item appears in the captured data for this part
+                    cap_set = captured_items_by_part.get(part, set())
+                    ref_candidates: list[str] = []
+                    if part == "Menus":
+                        rp = c.get("Ref path", "")
+                        if rp and not is_null(rp) and rp != "---":
+                            ref_candidates.append(rp)
+                    elif part == "Tools":
+                        tl = c.get("Tool", "")
+                        if tl and not is_null(tl):
+                            ref_candidates.append(tl)
+                    elif part == "Options bar":
+                        ct = c.get("Control", "")
+                        if ct and not is_null(ct):
+                            ref_candidates.append(ct)
+                    elif part == "Panels":
+                        pn = c.get("Panel", "")
+                        ik = c.get("Item kind", "")
+                        ol = c.get("Our label", "")
+                        if ik == "panel" and pn and not is_null(pn):
+                            ref_candidates.append(pn)
+                        else:
+                            if pn and ol and not is_null(ol):
+                                ref_candidates.append(f"{pn} > {ol}")
+                                ref_candidates.append(ol)
+                            elif pn and not is_null(pn):
+                                ref_candidates.append(pn)
+                    elif part == "Dialogs":
+                        dg = c.get("Dialog", "")
+                        ct = c.get("Control", "")
+                        if ct and not is_null(ct):
+                            ref_candidates.append(ct)
+                            if dg and not is_null(dg):
+                                ref_candidates.append(f"{dg} > {ct}")
+                    elif part == "Shortcuts":
+                        ac = c.get("Action", "")
+                        sc = c.get("Shortcut", "")
+                        if ac and not is_null(ac):
+                            ref_candidates.append(ac)
+                        if sc and not is_null(sc):
+                            ref_candidates.append(sc)
+                    if ref_candidates and not any(norm_cap_token(cand) in cap_set for cand in ref_candidates):
+                        add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for '{ref_candidates[0]}' in {part}, but capture data does not contain it")
             elif not re.match(r"^docs:https?://\S+$", src):
                 add(row.line, "bad-source", f"Source must be 'driven' or 'docs:https://...', got '{src}'")
 
@@ -1636,13 +1717,29 @@ def run_self_test() -> int:
         cap_dir = tmp / "sources"
         cap_dir.mkdir(exist_ok=True)
         full_capture_parts = {
-            "Menus": ["File > New"],
-            "Tools": ["Selection tool"],
+            "Menus": [
+                "File > New",
+                "File > Save",
+                "File > Share for Review",
+                "Object > Image Trace",
+                "Object > Creative Cloud Libraries",
+                "Edit > Save",
+            ],
+            "Tools": ["Selection tool", "Rectangle tool", "Ellipse tool"],
             "Options bar": ["X coordinate"],
-            "Panels": ["Layers"],
-            "Dialogs": ["New Document"],
+            "Panels": [
+                "Layers",
+                "Magic Wand",
+                "Magic Wand > Tolerance",
+                "Pathfinder",
+                "Pathfinder > Make Compound Shape",
+            ],
+            "Dialogs": [
+                "New Document > New Document Width",
+                "Preferences: General > General UI Preference",
+            ],
             "Terminology": ["Image Trace"],
-            "Shortcuts": ["Space"],
+            "Shortcuts": ["Space", "Hand tool"],
         }
         for ver_tag in ("30.8", "31.0", "32.1"):
             (cap_dir / f"illustrator-{ver_tag}.json").write_text(
@@ -1740,10 +1837,37 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="Tools: driven: sources/illustrator-30.8.json"))
         check_case("scoped-capture-missing-part-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
+        # Boolean / non-collection part payload must be rejected
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": {"Menus": True}}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case("boolean-part-capture-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        # Row-level provenance: Menus capture missing 'File > Save' must reject driven 'File > Save' row!
+        missing_save_parts = dict(full_capture_parts)
+        missing_save_parts["Menus"] = [m for m in full_capture_parts["Menus"] if m != "File > Save"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": missing_save_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "uncaptured-row-marked-driven-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "File > Save" in e for e in errs),
+            f"errs={errs}",
+        )
+
         (cap_dir / "illustrator-30.8.json").write_text(
             json.dumps({"program": "Illustrator", "version": "30.8", "parts": full_capture_parts}),
             encoding="utf-8",
         )
+
+        # Decisive PASSING fixture for explicit per-part scoped driven: declarations
+        explicit_scopes = "; ".join(f"{p}: driven: sources/illustrator-30.8.json" for p in PART_SHORT.values())
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override=explicit_scopes))
+        check_case("explicit-scoped-part-sources-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
 
         rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="BogusScope: driven: sources/illustrator-30.8.json"))
         check_case("unrecognized-capture-scope-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
