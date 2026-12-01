@@ -100,11 +100,13 @@ class LayoutMapSpecContractTests(unittest.TestCase):
             self.assertIn(heading, self.readme)
 
     def test_single_source_of_truth_for_shortcut_collision_scope(self) -> None:
-        # Placement rule for own shortcuts MUST delegate to Scopes, never restate a separate rule.
+        # Placement rule for own shortcuts MUST be the exact single-sentence delegation to Scopes
+        # so no contradictory sentence can be appended or substituted.
         own_shortcuts = extract_bullet(self.readme, r"^-\s+\*\*Shortcuts:\*\*")
-        self.assertEqual(len(own_shortcuts), 1, f"expected 1 own-Shortcuts bullet, found {own_shortcuts}")
-        self.assertIn("obey the single collision-scope rule in **Scopes** below", own_shortcuts[0])
-        self.assertNotIn("(", own_shortcuts[0], "own-Shortcuts bullet must delegate, not restate scope tuples")
+        self.assertEqual(
+            own_shortcuts,
+            ["- **Shortcuts:** `own` shortcuts append in the profile's table with `Ref order = null` and obey the single collision-scope rule in **Scopes** below."],
+        )
 
         # The single authoritative rule in ## Scopes must define both global and dialog-local scopes.
         scope_bullets = extract_bullet(self.readme, r"^-\s+\*\*Shortcut Profiles, Dialog Scope, and Tool-Group Cycling:\*\*")
