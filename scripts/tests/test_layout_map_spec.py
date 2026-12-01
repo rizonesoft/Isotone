@@ -14,31 +14,71 @@ SOURCES = {
     "LR-": ROOT / "docs" / "parity" / "sources" / "lightroom-classic-15.5.1.md",
 }
 
-COLLISION_RULE_RE = re.compile(
-    r"(?:collid|collision|uniqueness|unique\s+within|must\s+not\s+(?:bind|share|collide))",
-    re.IGNORECASE,
-)
-SHORTCUT_TOPIC_RE = re.compile(
-    r"(?:shortcut|profile|accelerator|mnemonic|binding)",
-    re.IGNORECASE,
-)
-OMISSION_RULE_RE = re.compile(r"^- `(?:omitted|removed-in-<ver>)`:")
+
+def extract_bullet(markdown_text: str, prefix_pattern: str) -> list[str]:
+    rx = re.compile(prefix_pattern, re.IGNORECASE)
+    return [line.strip() for line in markdown_text.splitlines() if rx.match(line.strip())]
 
 
-def find_unscoped_collision_lines(markdown_text: str) -> list[tuple[int, str]]:
-    """Return every prose line that states a shortcut collision/uniqueness rule without both scopes."""
-    bad: list[tuple[int, str]] = []
-    for lineno, line in enumerate(markdown_text.splitlines(), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("|") or stripped.startswith("#"):
+def parse_markdown_tables(section_text: str) -> list[list[dict[str, str]]]:
+    tables: list[list[dict[str, str]]] = []
+    lines = section_text.splitlines()
+    i = 0
+    while i < len(lines):
+        if lines[i].lstrip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1]):
+            headers = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+            rows: list[dict[str, str]] = []
+            i += 2
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                cells = [c.strip().strip("`") for c in lines[i].strip().strip("|").split("|")]
+                if len(cells) == len(headers):
+                    rows.append(dict(zip(headers, cells)))
+                i += 1
+            tables.append(rows)
+        else:
+            i += 1
+    return tables
+
+
+def check_shortcut_collisions(bindings: list[dict[str, str]]) -> list[str]:
+    """Check collision rules from ## Scopes:
+    - global bindings: unique per (Context, Profile, Shortcut), except Tools sharing the same Group.
+    - dialog bindings: unique per (Context, Profile, Dialog id, Shortcut).
+    """
+    global_seen: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    dialog_seen: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
+    errors: list[str] = []
+
+    for row in bindings:
+        shortcut = row.get("Shortcut", "null")
+        if not shortcut or shortcut == "null":
             continue
-        if COLLISION_RULE_RE.search(stripped) and SHORTCUT_TOPIC_RE.search(stripped):
-            has_global = "`(Context, Profile)`" in stripped
-            has_dialog = "`(Context, Profile, Dialog id)`" in stripped
-            lumps_dialog = bool(re.search(r"including\s+dialog|profile-independent", stripped, re.IGNORECASE))
-            if not (has_global and has_dialog) or lumps_dialog:
-                bad.append((lineno, stripped))
-    return bad
+        ctx = row["Context"]
+        profile = row["Profile"]
+        scope = row["Scope"]
+        if scope == "global":
+            key = (ctx, profile, shortcut)
+            prev = global_seen.setdefault(key, [])
+            for other in prev:
+                same_tool_group = (
+                    row["Part"] == "Tools"
+                    and other["Part"] == "Tools"
+                    and row.get("Group") == other.get("Group")
+                )
+                if not same_tool_group and row["Our id"] != other["Our id"]:
+                    errors.append(f"global collision {key}: {other['Our id']} vs {row['Our id']}")
+            prev.append(row)
+        elif scope.startswith("dialog:"):
+            dlg_id = scope.split(":", 1)[1]
+            dkey = (ctx, profile, dlg_id, shortcut)
+            prev = dialog_seen.setdefault(dkey, [])
+            for other in prev:
+                if row["Our id"] != other["Our id"]:
+                    errors.append(f"dialog collision {dkey}: {other['Our id']} vs {row['Our id']}")
+            prev.append(row)
+        else:
+            errors.append(f"invalid Scope {scope!r} for {row['Our id']}")
+    return errors
 
 
 class LayoutMapSpecContractTests(unittest.TestCase):
@@ -59,55 +99,72 @@ class LayoutMapSpecContractTests(unittest.TestCase):
         ):
             self.assertIn(heading, self.readme)
 
-    def test_every_collision_rule_line_separates_global_and_dialog_scopes(self) -> None:
-        # Every prose line in README.md that states a shortcut collision/uniqueness rule
-        # must explicitly separate (Context, Profile) global scope from (Context, Profile, Dialog id).
-        bad = find_unscoped_collision_lines(self.readme)
-        self.assertEqual(bad, [], f"unscoped collision rule lines in README.md: {bad}")
+    def test_single_source_of_truth_for_shortcut_collision_scope(self) -> None:
+        # Placement rule for own shortcuts MUST delegate to Scopes, never restate a separate rule.
+        own_shortcuts = extract_bullet(self.readme, r"^-\s+\*\*Shortcuts:\*\*")
+        self.assertEqual(len(own_shortcuts), 1, f"expected 1 own-Shortcuts bullet, found {own_shortcuts}")
+        self.assertIn("obey the single collision-scope rule in **Scopes** below", own_shortcuts[0])
+        self.assertNotIn("(", own_shortcuts[0], "own-Shortcuts bullet must delegate, not restate scope tuples")
 
-        # Verify the §2 checker contract also names both scopes and Scope = dialog:<Dialog id>.
+        # The single authoritative rule in ## Scopes must define both global and dialog-local scopes.
+        scope_bullets = extract_bullet(self.readme, r"^-\s+\*\*Shortcut Profiles, Dialog Scope, and Tool-Group Cycling:\*\*")
+        self.assertEqual(len(scope_bullets), 1)
+        rule = scope_bullets[0]
+        self.assertIn("`(Context, Profile)`", rule)
+        self.assertIn("`(Context, Profile, Dialog id)`", rule)
+        self.assertIn("`Scope = global`", rule)
+        self.assertIn("`Scope = dialog:<Dialog id>`", rule)
+
+        # Downstream §2 checker contract must match both scopes.
         self.assertIn("`(Context, Profile)`", self.todo13)
         self.assertIn("`(Context, Profile, Dialog id)`", self.todo13)
         self.assertIn("`Scope = dialog:<Dialog id>`", self.todo13)
 
-    def test_collision_rule_detector_catches_paraphrased_regressions(self) -> None:
-        # Prove the class-level detector catches paraphrased unscoped rules even when
-        # other lines in the document remain correct.
-        mutated = re.sub(
-            r"^- \*\*Shortcuts:\*\*.*$",
-            "- **Shortcuts:** Every own shortcut must be unique within its context and profile, including dialog overrides.",
-            self.readme,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        self.assertNotEqual(mutated, self.readme)
-        bad = find_unscoped_collision_lines(mutated)
-        self.assertEqual(len(bad), 1, f"expected detector to catch mutated placement line, got: {bad}")
+    def test_parsed_canonical_tables_and_dialog_override_collision_semantics(self) -> None:
+        # Parse actual Part 7 Shortcuts example rows from README.md.
+        part7 = self.readme.split("### 7. Shortcuts", 1)[1].split("## Recorded defaults", 1)[0]
+        tables = parse_markdown_tables(part7)
+        self.assertEqual(len(tables), 1)
+        p7_rows = tables[0]
+        self.assertTrue(any(r.get("Scope") == "dialog:dlg.new_document" and r.get("Profile") == "coreldraw" for r in p7_rows))
 
-        mutated_alt = re.sub(
-            r"^- \*\*Shortcuts:\*\*.*$",
-            "- **Shortcuts:** `own` shortcuts must not collide with any reference binding in the same `(context, profile)`.",
-            self.readme,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        bad_alt = find_unscoped_collision_lines(mutated_alt)
-        self.assertEqual(len(bad_alt), 1, f"expected detector to catch unscoped collision line, got: {bad_alt}")
+        bindings = [
+            {"Context": r["Context"], "Profile": r["Profile"], "Scope": r["Scope"], "Part": "Shortcuts", "Our id": r["Our id"], "Shortcut": r["Shortcut"]}
+            for r in p7_rows
+        ]
+        # Adding an independent CorelDRAW dialog override with the same Alt+W must succeed.
+        bindings.append({
+            "Context": "default", "Profile": "coreldraw", "Scope": "dialog:dlg.text_wrap",
+            "Part": "Shortcuts", "Our id": "dlg.wrap.width", "Shortcut": "Alt+W",
+        })
+        self.assertEqual(check_shortcut_collisions(bindings), [])
 
-    def test_part7_shortcuts_carries_scope_column_and_dialog_override_example(self) -> None:
-        part7 = self.readme.split("### 7. Shortcuts", 1)[1]
-        self.assertIn("| Context | Profile | Scope |", part7)
-        self.assertIn("`dialog:dlg.new_document`", part7)
+        # Adding a second control in the SAME dialog with Alt+W in coreldraw must collide.
+        same_dialog_conflict = bindings + [{
+            "Context": "default", "Profile": "coreldraw", "Scope": "dialog:dlg.new_document",
+            "Part": "Shortcuts", "Our id": "dlg.new.weight", "Shortcut": "Alt+W",
+        }]
+        self.assertEqual(len(check_shortcut_collisions(same_dialog_conflict)), 1)
 
-    def test_every_omission_rule_requires_operator_decision_or_backlog(self) -> None:
-        for lineno, line in enumerate(self.readme.splitlines(), 1):
-            stripped = line.strip()
-            if stripped.startswith("- ") and OMISSION_RULE_RE.search(stripped):
-                self.assertRegex(
-                    stripped,
-                    r"operator decision.*backlog entry \(`B-NNN`\)",
-                    f"line {lineno} omission rule lacks operator decision / B-NNN requirement: {stripped}",
-                )
+        # Same-group tools sharing M succeed; cross-group tools sharing M collide.
+        tools = [
+            {"Context": "default", "Profile": "default", "Scope": "global", "Part": "Tools", "Group": "Marquee", "Our id": "tool.marquee_rect", "Shortcut": "M"},
+            {"Context": "default", "Profile": "default", "Scope": "global", "Part": "Tools", "Group": "Marquee", "Our id": "tool.marquee_ellipse", "Shortcut": "M"},
+        ]
+        self.assertEqual(check_shortcut_collisions(tools), [])
+        cross_group = tools + [
+            {"Context": "default", "Profile": "default", "Scope": "global", "Part": "Tools", "Group": "Shape", "Our id": "tool.rectangle", "Shortcut": "M"},
+        ]
+        self.assertGreaterEqual(len(check_shortcut_collisions(cross_group)), 1)
+
+    def test_both_omission_definitions_exist_and_require_operator_decision_or_backlog(self) -> None:
+        # Match both definitions regardless of backtick vs bold formatting and assert exact count = 1 each.
+        omitted_defs = extract_bullet(self.readme, r"^-\s+(?:`|\*\*)omitted(?:`|\*\*)\s*:")
+        removed_defs = extract_bullet(self.readme, r"^-\s+(?:`|\*\*)removed-in-<ver>(?:`|\*\*)\s*:")
+        self.assertEqual(len(omitted_defs), 1, f"expected 1 omitted definition, found {omitted_defs}")
+        self.assertEqual(len(removed_defs), 1, f"expected 1 removed-in-<ver> definition, found {removed_defs}")
+        for line in omitted_defs + removed_defs:
+            self.assertRegex(line, r"operator decision.*backlog entry \(`B-NNN`\)")
 
     def test_all_glossary_refs_and_inventory_ids_in_readme_resolve(self) -> None:
         glossary_ids = set(re.findall(r"`(glossary:[a-z0-9-]+)`", self.glossary))
