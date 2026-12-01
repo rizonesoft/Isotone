@@ -1220,7 +1220,12 @@ def validate_map(
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
                             where_norm = normalize_label(inv_row.where)
-                            if panel_norm and where_norm and panel_norm not in where_norm:
+                            base_panel_norm = re.sub(
+                                r"\s+panel(?:\s+(?:menu|footer|options|bar|controls?|tab))?$",
+                                "",
+                                where_norm,
+                            ).strip()
+                            if panel_norm and base_panel_norm and panel_norm != base_panel_norm:
                                 add(
                                     row.line,
                                     "unreconciled-version-change",
@@ -2132,6 +2137,27 @@ def run_self_test() -> int:
         check_case(
             "cross-version-panel-child-parent-move-fails",
             rc == 1 and any("unreconciled-version-change" in e and "AI-0834" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Overlapping panel names: moving AI-0460 from 'Color Guide panel menu' to 'Color' must fail unreconciled-version-change
+        cg_inv = BASE_INVENTORY + "| `AI-0460` | Show Tints/Shades | panel-menu | Color Guide panel menu |\n"
+        v31_cg_parts = dict(full_capture_parts)
+        v31_cg_parts["Panels"] = list(full_capture_parts["Panels"]) + ["Color", "Color > Show Tints/Shades"]
+        (cap_dir / "illustrator-31.0.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "31.0", "parts": v31_cg_parts}),
+            encoding="utf-8",
+        )
+        moved_cg_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color` | `right` | 1 | 4 | 1 | 1 | `no` | `panel` | `null` | `panel.color` | `Color` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `AI-0460` | `panel.color.tints` | `Show Tints/Shades` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_cg_v31, inv_text=cg_inv)
+        check_case(
+            "cross-version-overlapping-panel-name-move-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "AI-0460" in e for e in errs),
             f"errs={errs}",
         )
         (cap_dir / "illustrator-31.0.json").write_text(
