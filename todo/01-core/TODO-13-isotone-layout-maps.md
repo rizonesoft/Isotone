@@ -90,6 +90,8 @@ Design first: before any app's menus, tools, panels, or dialogs are built, `docs
 
 ## 2. The Layout-Map Checker
 
+> **Started:** 2026-12-01T10:27:00Z
+
 A map nobody checks drifts. `scripts/layout-map.py` (stdlib Python 3, like `scripts/todo-parity.py`) holds each map to its format, glossary, placement rule, and parity inventory, including dialogs and Preferences so no dialog or preference page can silently disappear. This is non-feature tooling infrastructure, so it carries no `**Exceed:**` paragraph.
 
 **Fidelity:** no surface of its own (static validator script).
