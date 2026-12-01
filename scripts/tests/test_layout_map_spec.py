@@ -14,6 +14,32 @@ SOURCES = {
     "LR-": ROOT / "docs" / "parity" / "sources" / "lightroom-classic-15.5.1.md",
 }
 
+COLLISION_RULE_RE = re.compile(
+    r"(?:collid|collision|uniqueness|unique\s+within|must\s+not\s+(?:bind|share|collide))",
+    re.IGNORECASE,
+)
+SHORTCUT_TOPIC_RE = re.compile(
+    r"(?:shortcut|profile|accelerator|mnemonic|binding)",
+    re.IGNORECASE,
+)
+OMISSION_RULE_RE = re.compile(r"^- `(?:omitted|removed-in-<ver>)`:")
+
+
+def find_unscoped_collision_lines(markdown_text: str) -> list[tuple[int, str]]:
+    """Return every prose line that states a shortcut collision/uniqueness rule without both scopes."""
+    bad: list[tuple[int, str]] = []
+    for lineno, line in enumerate(markdown_text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("|") or stripped.startswith("#"):
+            continue
+        if COLLISION_RULE_RE.search(stripped) and SHORTCUT_TOPIC_RE.search(stripped):
+            has_global = "`(Context, Profile)`" in stripped
+            has_dialog = "`(Context, Profile, Dialog id)`" in stripped
+            lumps_dialog = bool(re.search(r"including\s+dialog|profile-independent", stripped, re.IGNORECASE))
+            if not (has_global and has_dialog) or lumps_dialog:
+                bad.append((lineno, stripped))
+    return bad
+
 
 class LayoutMapSpecContractTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -33,37 +59,55 @@ class LayoutMapSpecContractTests(unittest.TestCase):
         ):
             self.assertIn(heading, self.readme)
 
-    def test_collision_scope_separates_global_and_dialog_everywhere(self) -> None:
-        # Regression for the class of twice-reopened collision-scope contradictions:
-        # no rule may impose an unscoped (context, profile) collision check on dialog overrides.
-        self.assertNotRegex(
-            self.readme,
-            r"must not collide with any reference binding in the same `\(context, profile\)`",
-        )
-        self.assertNotIn("profile-independent", self.readme)
-        # Both global and dialog-local scopes must be present in README and §2 checker contract.
-        self.assertIn("`(Context, Profile)`", self.readme)
-        self.assertIn("`(Context, Profile, Dialog id)`", self.readme)
-        self.assertIn("`Scope = dialog:<Dialog id>`", self.readme)
+    def test_every_collision_rule_line_separates_global_and_dialog_scopes(self) -> None:
+        # Every prose line in README.md that states a shortcut collision/uniqueness rule
+        # must explicitly separate (Context, Profile) global scope from (Context, Profile, Dialog id).
+        bad = find_unscoped_collision_lines(self.readme)
+        self.assertEqual(bad, [], f"unscoped collision rule lines in README.md: {bad}")
+
+        # Verify the §2 checker contract also names both scopes and Scope = dialog:<Dialog id>.
         self.assertIn("`(Context, Profile)`", self.todo13)
         self.assertIn("`(Context, Profile, Dialog id)`", self.todo13)
         self.assertIn("`Scope = dialog:<Dialog id>`", self.todo13)
+
+    def test_collision_rule_detector_catches_paraphrased_regressions(self) -> None:
+        # Prove the class-level detector catches paraphrased unscoped rules even when
+        # other lines in the document remain correct.
+        mutated = re.sub(
+            r"^- \*\*Shortcuts:\*\*.*$",
+            "- **Shortcuts:** Every own shortcut must be unique within its context and profile, including dialog overrides.",
+            self.readme,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        self.assertNotEqual(mutated, self.readme)
+        bad = find_unscoped_collision_lines(mutated)
+        self.assertEqual(len(bad), 1, f"expected detector to catch mutated placement line, got: {bad}")
+
+        mutated_alt = re.sub(
+            r"^- \*\*Shortcuts:\*\*.*$",
+            "- **Shortcuts:** `own` shortcuts must not collide with any reference binding in the same `(context, profile)`.",
+            self.readme,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        bad_alt = find_unscoped_collision_lines(mutated_alt)
+        self.assertEqual(len(bad_alt), 1, f"expected detector to catch unscoped collision line, got: {bad_alt}")
 
     def test_part7_shortcuts_carries_scope_column_and_dialog_override_example(self) -> None:
         part7 = self.readme.split("### 7. Shortcuts", 1)[1]
         self.assertIn("| Context | Profile | Scope |", part7)
         self.assertIn("`dialog:dlg.new_document`", part7)
 
-    def test_omitted_and_removed_rules_require_operator_decision_or_backlog(self) -> None:
-        self.assertNotIn("citing the parity catalog decision", self.readme)
-        self.assertRegex(
-            self.readme,
-            r"`removed-in-<ver>`:.*operator decision or backlog entry \(`B-NNN`\)",
-        )
-        self.assertRegex(
-            self.readme,
-            r"`omitted`:.*`Notes` MUST cite an operator decision.*or a backlog entry \(`B-NNN`\)",
-        )
+    def test_every_omission_rule_requires_operator_decision_or_backlog(self) -> None:
+        for lineno, line in enumerate(self.readme.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("- ") and OMISSION_RULE_RE.search(stripped):
+                self.assertRegex(
+                    stripped,
+                    r"operator decision.*backlog entry \(`B-NNN`\)",
+                    f"line {lineno} omission rule lacks operator decision / B-NNN requirement: {stripped}",
+                )
 
     def test_all_glossary_refs_and_inventory_ids_in_readme_resolve(self) -> None:
         glossary_ids = set(re.findall(r"`(glossary:[a-z0-9-]+)`", self.glossary))
