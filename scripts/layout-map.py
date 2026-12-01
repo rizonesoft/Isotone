@@ -679,6 +679,10 @@ def validate_map(
                 for item in node:
                     walk(item)
             elif isinstance(node, dict):
+                sc_v = node.get("shortcut")
+                ac_v = node.get("action")
+                if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
+                    out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
                 for dk, dv in node.items():
                     if isinstance(dk, str):
                         tk = norm_cap_token(dk)
@@ -909,49 +913,45 @@ def validate_map(
                 if not has_valid_driven_capture or part not in driven_parts_declared:
                     add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for {part}, but header Part sources declares no valid driven capture for {part}")
                 elif status in ("same", "renamed", "omitted") and not baseline_note.startswith("removed-in-"):
-                    # Verify this specific reference item appears in the captured data for this part
+                    # Verify this exact bound reference item appears in the captured data for this part
                     cap_set = captured_items_by_part.get(part, set())
-                    ref_candidates: list[str] = []
+                    ref_key = ""
                     if part == "Menus":
                         rp = c.get("Ref path", "")
                         if rp and not is_null(rp) and rp != "---":
-                            ref_candidates.append(rp)
+                            ref_key = rp
                     elif part == "Tools":
                         tl = c.get("Tool", "")
                         if tl and not is_null(tl):
-                            ref_candidates.append(tl)
+                            ref_key = tl
                     elif part == "Options bar":
                         ct = c.get("Control", "")
                         if ct and not is_null(ct):
-                            ref_candidates.append(ct)
+                            ref_key = ct
                     elif part == "Panels":
                         pn = c.get("Panel", "")
                         ik = c.get("Item kind", "")
                         ol = c.get("Our label", "")
                         if ik == "panel" and pn and not is_null(pn):
-                            ref_candidates.append(pn)
-                        else:
-                            if pn and ol and not is_null(ol):
-                                ref_candidates.append(f"{pn} > {ol}")
-                                ref_candidates.append(ol)
-                            elif pn and not is_null(pn):
-                                ref_candidates.append(pn)
+                            ref_key = pn
+                        elif pn and ol and not is_null(ol):
+                            ref_key = f"{pn} > {ol}"
+                        elif pn and not is_null(pn):
+                            ref_key = pn
                     elif part == "Dialogs":
                         dg = c.get("Dialog", "")
                         ct = c.get("Control", "")
-                        if ct and not is_null(ct):
-                            ref_candidates.append(ct)
-                            if dg and not is_null(dg):
-                                ref_candidates.append(f"{dg} > {ct}")
+                        if dg and ct and not is_null(dg) and not is_null(ct):
+                            ref_key = f"{dg} > {ct}"
+                        elif ct and not is_null(ct):
+                            ref_key = ct
                     elif part == "Shortcuts":
                         ac = c.get("Action", "")
                         sc = c.get("Shortcut", "")
-                        if ac and not is_null(ac):
-                            ref_candidates.append(ac)
-                        if sc and not is_null(sc):
-                            ref_candidates.append(sc)
-                    if ref_candidates and not any(norm_cap_token(cand) in cap_set for cand in ref_candidates):
-                        add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for '{ref_candidates[0]}' in {part}, but capture data does not contain it")
+                        if sc and ac and not is_null(sc) and not is_null(ac):
+                            ref_key = f"{sc} > {ac}"
+                    if ref_key and norm_cap_token(ref_key) not in cap_set:
+                        add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for '{ref_key}' in {part}, but capture data does not contain it")
             elif not re.match(r"^docs:https?://\S+$", src):
                 add(row.line, "bad-source", f"Source must be 'driven' or 'docs:https://...', got '{src}'")
 
@@ -1739,7 +1739,7 @@ def run_self_test() -> int:
                 "Preferences: General > General UI Preference",
             ],
             "Terminology": ["Image Trace"],
-            "Shortcuts": ["Space", "Hand tool"],
+            "Shortcuts": ["Space > Hand tool"],
         }
         for ver_tag in ("30.8", "31.0", "32.1"):
             (cap_dir / f"illustrator-{ver_tag}.json").write_text(
@@ -1856,6 +1856,46 @@ def run_self_test() -> int:
         check_case(
             "uncaptured-row-marked-driven-fails",
             rc == 1 and any("unsupported-driven-source" in e and "File > Save" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Bound-pair provenance for Shortcuts, Panels, and Dialogs: split/mismatched halves must NOT certify a driven row!
+        bad_sc_parts = dict(full_capture_parts)
+        bad_sc_parts["Shortcuts"] = ["Space > Other action", "Hand tool"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": bad_sc_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "uncaptured-shortcut-binding-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "Space > Hand tool" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        bad_panel_parts = dict(full_capture_parts)
+        bad_panel_parts["Panels"] = [p for p in full_capture_parts["Panels"] if p != "Magic Wand > Tolerance"] + ["Layers > Tolerance", "Tolerance"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": bad_panel_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "uncaptured-panel-child-wrong-parent-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "Magic Wand > Tolerance" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        bad_dlg_parts = dict(full_capture_parts)
+        bad_dlg_parts["Dialogs"] = [d for d in full_capture_parts["Dialogs"] if d != "New Document > New Document Width"] + ["Other Dialog > New Document Width", "New Document Width"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": bad_dlg_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "uncaptured-dialog-control-wrong-dialog-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "New Document > New Document Width" in e for e in errs),
             f"errs={errs}",
         )
 
