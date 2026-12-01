@@ -87,17 +87,15 @@ VALID_PANEL_KINDS = {"panel", "footer-button", "panel-menu"}
 VALID_YES_NO = {"yes", "no"}
 
 BASELINE_NOTE_RE = re.compile(
-    r"^(?:same|same-in-[A-Za-z0-9._-]+|moved-in-[A-Za-z0-9._-]+|"
-    r"renamed-in-[A-Za-z0-9._-]+|removed-in-[A-Za-z0-9._-]+|"
-    r"added-in-[A-Za-z0-9._-]+)$"
+    r"^(?:same|(same|moved|renamed|removed|added)-in-([A-Za-z0-9._-]+))$"
 )
 PLANNED_RE = re.compile(r"^planned:\s*(D\d{2}\s+T\d{2}\s+§\d+)$")
 GLOSSARY_REF_RE = re.compile(r"\bglossary:([a-z0-9-]+)\b")
 BACKLOG_REF_RE = re.compile(r"\b(B-\d{3})\b")
+BACKLOG_ENTRY_RE = re.compile(r"^-\s+\[(B-\d{3})\]\s+")
 ANALOG_REF_RE = re.compile(r"analog:([^;)]+)")
 OVERRIDES_REF_RE = re.compile(r"overrides:([^;)]+)")
 OPERATOR_DECISION_RE = re.compile(r"operator decision\s+\d{4}-\d{2}-\d{2}", re.IGNORECASE)
-SECTION_REF_RE = re.compile(r"^D(\d{2})\s+T(\d{2})\s+§(\d+)$")
 
 VALID_KEY_NAMES = {
     "Space", "Enter", "Return", "Tab", "Esc", "Escape", "Backspace", "Delete",
@@ -107,6 +105,7 @@ VALID_KEY_NAMES = {
 }
 FUNC_KEY_RE = re.compile(r"^F(?:[1-9]|1[0-9]|2[0-4])$")
 SINGLE_KEY_RE = re.compile(r"^[A-Z0-9\[\]\\;',./`=-]$")
+SINGLE_LETTER_RE = re.compile(r"^[A-Z]$")
 
 SURFACE_KINDS = {
     "command", "tool", "tool-option", "dialog", "dialog-option",
@@ -209,7 +208,13 @@ def split_pipe_row(line: str) -> list[str]:
 
 
 def is_null(val: str) -> bool:
-    return strip_md(val) in ("", "null", "None", "--")
+    """Strictly check the repository's literal null value (never --, None, or blank)."""
+    return strip_md(val) == "null"
+
+
+def is_empty_or_null(val: str) -> bool:
+    s = strip_md(val)
+    return s == "" or s == "null"
 
 
 def parse_positive_int(val: str) -> int | None:
@@ -222,11 +227,12 @@ def parse_positive_int(val: str) -> int | None:
 def validate_shortcut_syntax(shortcut: str) -> bool:
     """Validate canonical Ctrl+Shift+Alt+<Key> modifier order."""
     s = strip_md(shortcut)
-    if not s or s == "null":
+    if s == "null":
         return True
+    if not s:
+        return False
     if s == "+":
         return True
-    # Handle trailing '+' as key (e.g. Ctrl++)
     if s.endswith("++"):
         parts = s[:-2].split("+") + ["+"]
     else:
@@ -244,9 +250,7 @@ def validate_shortcut_syntax(shortcut: str) -> bool:
         if rank <= last_rank:
             return False
         last_rank = rank
-    if key in VALID_KEY_NAMES or FUNC_KEY_RE.match(key) or SINGLE_KEY_RE.match(key) or key == "+":
-        return True
-    return False
+    return bool(key in VALID_KEY_NAMES or FUNC_KEY_RE.match(key) or SINGLE_KEY_RE.match(key) or key == "+")
 
 
 def parse_glossary(path: Path) -> GlossaryData:
@@ -254,8 +258,7 @@ def parse_glossary(path: Path) -> GlossaryData:
     if not path.exists():
         return data
     section = 0
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for line in lines:
+    for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("## 1."):
             section = 1
@@ -288,20 +291,32 @@ def parse_glossary(path: Path) -> GlossaryData:
         elif section == 2 and len(cols) >= 1:
             if cols[0].lower() == "term":
                 continue
-            terms = [t.strip() for t in re.findall(r"`([^`]+)`", cols[0]) if t.strip()]
-            data.kept_verbatim.extend(terms)
+            data.kept_verbatim.extend(t.strip() for t in re.findall(r"`([^`]+)`", cols[0]) if t.strip())
         elif section == 3 and len(cols) >= 1:
             if cols[0].lower() == "reference term":
                 continue
-            terms = [t.strip() for t in re.findall(r"`([^`]+)`", cols[0]) if t.strip()]
-            data.omitted_terms.extend(terms)
+            data.omitted_terms.extend(t.strip() for t in re.findall(r"`([^`]+)`", cols[0]) if t.strip())
     return data
 
 
 def parse_backlog_ids(path: Path) -> set[str]:
+    """Parse only live '- [B-NNN]' records under '## Entries' (never retired IDs in History prose)."""
     if not path.exists():
         return set()
-    return set(BACKLOG_REF_RE.findall(path.read_text(encoding="utf-8")))
+    ids: set[str] = set()
+    in_entries = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if s == "## Entries":
+            in_entries = True
+            continue
+        if in_entries and s.startswith("## "):
+            break
+        if in_entries:
+            m = BACKLOG_ENTRY_RE.match(s)
+            if m:
+                ids.add(m.group(1))
+    return ids
 
 
 def parse_todo_sections(todo_dir: Path) -> set[str]:
@@ -328,31 +343,64 @@ def parse_todo_sections(todo_dir: Path) -> set[str]:
 
 
 def required_maps_from_todo13(todo_dir: Path) -> set[str]:
+    """Read the real Implementation Order table of TODO-13 by header column name."""
     todo13 = todo_dir / "01-core" / "TODO-13-isotone-layout-maps.md"
     required: set[str] = set()
     if not todo13.exists():
         return required
-    for line in todo13.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^\|\s*§(\d+)\s*\|[^|]+\|\s*\[x\]\s*\|", line, re.IGNORECASE)
-        if m:
-            sec = int(m.group(1))
-            if sec in REQUIRED_MAP_SECTIONS:
-                required.add(REQUIRED_MAP_SECTIONS[sec])
+    lines = todo13.read_text(encoding="utf-8").splitlines()
+    in_order = False
+    sec_col: int | None = None
+    status_col: int | None = None
+    for line in lines:
+        s = line.strip()
+        if s == "## Implementation Order":
+            in_order = True
+            sec_col = None
+            status_col = None
+            continue
+        if in_order and s.startswith("## "):
+            break
+        if not in_order or not s.startswith("|"):
+            continue
+        if re.match(r"^\|\s*:?-{2,}", s):
+            continue
+        cols = [strip_md(c) for c in split_pipe_row(s)]
+        if sec_col is None or status_col is None:
+            lower = [c.lower() for c in cols]
+            if "section" in lower and "status" in lower:
+                sec_col = lower.index("section")
+                status_col = lower.index("status")
+            continue
+        if len(cols) > max(sec_col, status_col):
+            sm = re.fullmatch(r"§(\d+)", cols[sec_col])
+            if sm and cols[status_col].lower() == "[x]":
+                sec = int(sm.group(1))
+                if sec in REQUIRED_MAP_SECTIONS:
+                    required.add(REQUIRED_MAP_SECTIONS[sec])
     return required
 
 
 def infer_expected_parts(kind: str, where: str) -> set[str]:
+    """Derive mandatory target part(s). Dialogs/Preferences MUST be mapped in Dialogs."""
     k = kind.strip().lower()
     w = where.strip().lower()
-    parts: set[str] = set()
 
     if k in ("dialog", "dialog-option", "preference") or "dialog" in w or "preferences" in w:
-        parts.add("Dialogs")
-    if k == "tool" or "toolbar" in w or "tool rail" in w:
+        return {"Dialogs"}
+    if k == "tool":
+        return {"Tools"}
+    if k == "tool-option":
+        return {"Options bar"}
+    if k in ("panel", "panel-option"):
+        return {"Panels"}
+
+    parts: set[str] = set()
+    if "toolbar" in w or "tool rail" in w:
         parts.add("Tools")
-    if k == "tool-option" or "options bar" in w or "control bar" in w or "control panel" in w:
+    if "options bar" in w or "control bar" in w or "control panel" in w:
         parts.add("Options bar")
-    if k in ("panel", "panel-option") or "panel" in w or "properties" in w:
+    if "panel" in w or "properties" in w:
         parts.add("Panels")
     if "shortcuts" in w:
         parts.add("Shortcuts")
@@ -408,6 +456,23 @@ def normalize_label(text: str) -> str:
     return s.lower()
 
 
+def labels_match_same(part: str, ref_val: str, our_label: str) -> bool:
+    rn = normalize_label(ref_val)
+    on = normalize_label(our_label)
+    if rn == on:
+        return True
+    if part == "Tools":
+        rn_stripped = re.sub(r"\s+tool$", "", rn).strip()
+        on_stripped = re.sub(r"\s+tool$", "", on).strip()
+        if rn_stripped == on_stripped:
+            return True
+    if part == "Options bar" and (rn.startswith(on + " ") or on == rn):
+        return True
+    if part == "Dialogs" and (rn.endswith(" " + on) or rn == on):
+        return True
+    return False
+
+
 def validate_map(
     map_path: Path,
     *,
@@ -419,8 +484,7 @@ def validate_map(
 ) -> tuple[list[Finding], str]:
     findings: list[Finding] = []
     rel = map_path.name
-    text = map_path.read_text(encoding="utf-8")
-    lines = text.splitlines()
+    lines = map_path.read_text(encoding="utf-8").splitlines()
 
     def add(line_no: int, rule: str, msg: str) -> None:
         findings.append(Finding(rel, line_no, rule, msg))
@@ -435,8 +499,7 @@ def validate_map(
     i = 0
     n = len(lines)
     while i < n:
-        line = lines[i]
-        s = line.strip()
+        s = lines[i].strip()
         if current_part is None:
             hm = re.match(r"^-\s+\*\*([^*:]+):\*\*\s*(.+)$", s)
             if hm:
@@ -460,8 +523,7 @@ def validate_map(
                 tbl = MapTable(line=i + 1, part=current_part, heading=current_sub, headers=headers)
                 i += 2
                 while i < n and lines[i].strip().startswith("|"):
-                    raw = lines[i].strip()
-                    vals = split_pipe_row(raw)
+                    vals = split_pipe_row(lines[i].strip())
                     if len(vals) != len(headers):
                         add(i + 1, "malformed-table", f"expected {len(headers)} columns, got {len(vals)}")
                     else:
@@ -486,6 +548,8 @@ def validate_map(
         add(1, "missing-header", "missing required '- **Reference program and captured version:**' header")
     else:
         captured_ver = extract_version_token(header["reference program and captured version"][1]) or ""
+        if not captured_ver:
+            add(header["reference program and captured version"][0], "missing-captured-version", "Reference program and captured version must include a numeric version (for example 30.8.2 or 28.0)")
 
     baseline_path: Path | None = None
     baseline_ver = ""
@@ -497,8 +561,8 @@ def validate_map(
             add(header["parity baseline"][0], "bad-baseline", "Parity baseline must name a .md inventory file")
         else:
             cand = inventory_dir / bm.group(1)
-            if not cand.exists():
-                add(header["parity baseline"][0], "missing-baseline", f"baseline inventory not found: {bm.group(1)}")
+            if not cand.is_file():
+                add(header["parity baseline"][0], "missing-baseline", f"baseline inventory file not found: {bm.group(1)}")
             else:
                 baseline_path = cand
                 baseline_ver = extract_version_token(bm.group(1)) or ""
@@ -507,11 +571,21 @@ def validate_map(
         add(1, "missing-header", "missing required '- **Part sources:**' header")
     else:
         src_line, src_val = header["part sources"]
+        repo_resolved = repo_root.resolve()
         for dm in re.finditer(r"driven:\s*([^\s,;)]+)", src_val):
             raw_p = strip_md(dm.group(1))
-            p_abs = Path(raw_p) if Path(raw_p).is_absolute() else (repo_root / raw_p)
-            if not p_abs.exists():
-                add(src_line, "missing-source", f"driven capture source file not found: {raw_p}")
+            raw_path = Path(raw_p)
+            if raw_path.is_absolute() or raw_p.startswith("\\\\"):
+                add(src_line, "bad-source", f"driven capture source must be a repo-relative file path, got '{raw_p}'")
+                continue
+            p_abs = (repo_root / raw_path).resolve()
+            try:
+                p_abs.relative_to(repo_resolved)
+            except ValueError:
+                add(src_line, "bad-source", f"driven capture source escapes repository root: '{raw_p}'")
+                continue
+            if not p_abs.is_file():
+                add(src_line, "missing-source", f"driven capture source file not found (must be a regular file): {raw_p}")
         if not re.search(r"(?:driven:|docs:https?://)", src_val):
             add(src_line, "bad-source", "Part sources must name 'driven: <path>' or 'docs: <https://...>'")
 
@@ -524,10 +598,14 @@ def validate_map(
     if present_expected != [h for h in PARTS_ORDER if h in present_expected]:
         add(part_order_seen[0][0], "part-order", f"parts out of required order: {present_expected}")
 
-    # Load baseline inventory
-    inventory = parse_inventory(baseline_path) if baseline_path else {}
-    version_mismatch = bool(captured_ver and baseline_ver and captured_ver != baseline_ver)
+    # Load baseline inventory (never silently disable on empty/unreadable inventory)
+    inventory: dict[str, InventoryRow] = {}
+    if baseline_path is not None:
+        inventory = parse_inventory(baseline_path)
+        if not inventory:
+            add(header["parity baseline"][0], "empty-inventory", f"baseline inventory parsed to 0 surface rows: {baseline_path.name}")
 
+    version_mismatch = bool(captured_ver and baseline_ver and captured_ver != baseline_ver)
     default_profile = DEFAULT_PROFILE_BY_APP.get(app_name, "default")
 
     # Validate table columns and collect rows
@@ -541,46 +619,41 @@ def validate_map(
                 continue
         all_rows.extend(tbl.rows)
 
-    # Trackers across rows
     status_counts: Counter[str] = Counter()
     part_counts: Counter[str] = Counter()
     mapped_inv_parts: dict[str, set[str]] = defaultdict(set)
 
-    # For parent references & cross-part checks
+    # Pass A: collect declared targets strictly by owning part
     declared_tools: set[str] = set()
     declared_panels: set[str] = set()
-    declared_dialogs: set[str] = set()
-    non_shortcut_ids: set[str] = set()
-    our_id_labels: dict[str, tuple[str, int]] = {}
-    our_id_inv: dict[str, tuple[str, int]] = {}
-    appearance_keys: set[tuple[str, str, str, str, str]] = set()
+    global_action_ids: set[str] = set()  # Parts 1, 2, 4 only
+    dialog_control_ids: dict[str, set[str]] = defaultdict(set)  # Dialog id -> {Our id}
 
-    # Pass A: collect declared tools, panels, dialogs, and non-shortcut IDs
     for row in all_rows:
         c = row.cells
         status = c.get("Status", "")
         our_id = c.get("Our id", "")
-        if status != "omitted" and not is_null(our_id):
-            if row.part != "Shortcuts":
-                non_shortcut_ids.add(our_id)
+        if status != "omitted" and our_id and not is_null(our_id):
+            if row.part in ("Menus", "Tools", "Panels"):
+                global_action_ids.add(our_id)
             if row.part == "Tools":
                 declared_tools.add(our_id)
             if row.part == "Panels" and c.get("Item kind", "") == "panel":
                 declared_panels.add(c.get("Panel", ""))
-            if row.part == "Dialogs" and not is_null(c.get("Dialog id", "")):
-                declared_dialogs.add(c.get("Dialog id", ""))
+            if row.part == "Dialogs" and c.get("Dialog id", "") and not is_null(c.get("Dialog id", "")):
+                dialog_control_ids[c["Dialog id"]].add(our_id)
 
-    # Container trackers for ordering and placement
-    # key -> list[TableRow]
+    our_id_labels: dict[str, tuple[str, int]] = {}
+    our_id_inv: dict[str, tuple[str, int]] = {}
+    appearance_keys: set[tuple[str, str, str, str, str]] = set()
+
     ordered_containers: dict[tuple[str, ...], list[TableRow]] = defaultdict(list)
     tool_group_defaults: dict[tuple[str, str], list[int]] = defaultdict(list)
     dialog_tab_orders: dict[tuple[str, str], list[tuple[int, int]]] = defaultdict(list)
     dialog_button_orders: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
 
-    # Shortcut & context tracking
-    # list of (row, context, profile, scope, location, shortcut, group)
-    raw_bindings: list[tuple[TableRow, str, str, str, str, str, str]] = []
-    # For inheritance/override tracking: context -> part -> our_id -> list[(location, row)]
+    # (row, context, profile, scope, location, shortcut, group, shift_cycle)
+    raw_bindings: list[tuple[TableRow, str, str, str, str, str, str, str]] = []
     ctx_appearances: dict[str, dict[str, dict[str, list[tuple[str, TableRow]]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(list))
     )
@@ -593,10 +666,10 @@ def validate_map(
         status = c.get("Status", "")
         avail = c.get("Availability", "")
         notes = c.get("Notes", "")
-        inv_id = c.get("Inventory id", "null")
-        our_id = c.get("Our id", "null")
+        inv_id = c.get("Inventory id", "")
+        our_id = c.get("Our id", "")
         label_col = "Isotone term" if part == "Terminology" else ("Action" if part == "Shortcuts" else "Our label")
-        our_label = c.get(label_col, "null")
+        our_label = c.get(label_col, "")
         ref_col = (
             "Ref path" if part == "Menus" else
             "Tool" if part == "Tools" else
@@ -613,14 +686,19 @@ def validate_map(
             continue
         status_counts[status] += 1
 
+        # Reject non-literal null placeholders (--, None, blank) in structured cells
+        structured_cols = [col for col in c if col != "Notes"]
+        for col in structured_cols:
+            v = c[col]
+            if v in ("", "None", "--") and not (col in ("Ref path", "Our label") and v == "---"):
+                add(row.line, "invalid-null", f"column '{col}' uses '{v}' instead of literal 'null'")
+
         # Availability validation
         if status == "omitted":
             if avail != "n/a":
                 add(row.line, "invalid-availability", f"omitted row must have Availability 'n/a', got '{avail}'")
         else:
-            if avail == "built":
-                pass
-            else:
+            if avail != "built":
                 pm = PLANNED_RE.match(avail)
                 if not pm:
                     add(row.line, "invalid-availability", f"{status} row must have Availability 'built' or 'planned: D<NN> T<NN> §<N>', got '{avail}'")
@@ -635,15 +713,20 @@ def validate_map(
             src = c.get("Source", "")
             if src != "driven" and not re.match(r"^docs:https?://\S+$", src):
                 add(row.line, "bad-source", f"Source must be 'driven' or 'docs:https://...', got '{src}'")
-            if not BASELINE_NOTE_RE.match(baseline_note):
+            bn_m = BASELINE_NOTE_RE.match(baseline_note)
+            if not bn_m:
                 add(row.line, "bad-baseline-note", f"invalid Baseline note '{baseline_note}'")
-            if baseline_note.startswith("added-in-") and not is_null(inv_id):
-                add(row.line, "bad-baseline-note", f"added-in row must have Inventory id 'null', got '{inv_id}'")
+            else:
+                bn_kind, bn_ver = bn_m.group(1), bn_m.group(2)
+                if bn_kind == "added" and not is_null(inv_id):
+                    add(row.line, "bad-baseline-note", f"added-in row must have Inventory id 'null', got '{inv_id}'")
+                if bn_kind in ("same", "moved", "renamed", "added") and captured_ver and bn_ver != captured_ver:
+                    add(row.line, "stale-baseline-note", f"Baseline note '{baseline_note}' version '{bn_ver}' does not match captured version '{captured_ver}'")
 
         # Field applicability by Status
         if part != "Terminology":
-            ref_ord_raw = c.get("Ref order", "null")
-            ord_raw = c.get("Order", "null")
+            ref_ord_raw = c.get("Ref order", "")
+            ord_raw = c.get("Order", "")
             ref_ord = parse_positive_int(ref_ord_raw)
             ord_num = parse_positive_int(ord_raw)
 
@@ -652,7 +735,7 @@ def validate_map(
                     if not (is_separator or baseline_note.startswith("removed-in-")):
                         add(row.line, "missing-ref-order", "same row requires numeric Ref order unless separator or removed-in-<ver>")
                 elif ref_ord is None:
-                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or null, got '{ref_ord_raw}'")
+                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or literal 'null', got '{ref_ord_raw}'")
                 if ord_num is None:
                     add(row.line, "missing-order", f"same row requires positive integer Order, got '{ord_raw}'")
             elif status == "renamed":
@@ -660,7 +743,7 @@ def validate_map(
                     if not baseline_note.startswith("removed-in-"):
                         add(row.line, "missing-ref-order", "renamed row requires numeric Ref order unless removed-in-<ver>")
                 elif ref_ord is None:
-                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or null, got '{ref_ord_raw}'")
+                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or literal 'null', got '{ref_ord_raw}'")
                 if ord_num is None:
                     add(row.line, "missing-order", f"renamed row requires positive integer Order, got '{ord_raw}'")
             elif status == "own":
@@ -675,7 +758,7 @@ def validate_map(
                     if not baseline_note.startswith("removed-in-"):
                         add(row.line, "missing-ref-order", "omitted row requires numeric Ref order unless removed-in-<ver>")
                 elif ref_ord is None:
-                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or null, got '{ref_ord_raw}'")
+                    add(row.line, "bad-ref-order", f"Ref order must be positive integer or literal 'null', got '{ref_ord_raw}'")
                 if not is_null(ord_raw):
                     add(row.line, "invalid-order", f"omitted row must have Order 'null', got '{ord_raw}'")
 
@@ -684,22 +767,21 @@ def validate_map(
                 add(row.line, "invalid-our-id", f"omitted row must have Our id 'null', got '{our_id}'")
             if not is_null(our_label):
                 add(row.line, "invalid-our-label", f"omitted row must have {label_col} 'null', got '{our_label}'")
-            # Must cite operator decision or existing B-NNN
             has_op = bool(OPERATOR_DECISION_RE.search(notes))
             b_refs = BACKLOG_REF_RE.findall(notes)
-            valid_b = [b for b in b_refs if (not backlog_ids or b in backlog_ids)]
-            invalid_b = [b for b in b_refs if (backlog_ids and b not in backlog_ids)]
+            valid_b = [b for b in b_refs if b in backlog_ids]
+            invalid_b = [b for b in b_refs if b not in backlog_ids]
             if invalid_b:
-                add(row.line, "unknown-backlog-id", f"omitted row cites unknown backlog entry: {', '.join(invalid_b)}")
+                add(row.line, "unknown-backlog-id", f"omitted row cites unknown or retired backlog entry: {', '.join(invalid_b)}")
             if not has_op and not valid_b:
-                add(row.line, "missing-omission-reason", "omitted row Notes must cite an operator decision (YYYY-MM-DD) or an existing backlog entry (B-NNN)")
+                add(row.line, "missing-omission-reason", "omitted row Notes must cite an operator decision (YYYY-MM-DD) or a live backlog entry (B-NNN)")
         else:
-            if is_null(our_id):
+            if is_empty_or_null(our_id):
                 add(row.line, "missing-our-id", f"{status} row requires Our id")
-            if is_null(our_label):
+            if is_empty_or_null(our_label):
                 add(row.line, "missing-our-label", f"{status} row requires {label_col}")
 
-        # Glossary checks
+        # Glossary & exact label checks
         if status == "renamed":
             g_matches = GLOSSARY_REF_RE.findall(notes)
             if not g_matches:
@@ -714,14 +796,15 @@ def validate_map(
                         add(row.line, "glossary-app-mismatch", f"glossary:{gid} does not apply to app '{app_name}'")
                     ref_norm = normalize_label(ref_val)
                     iso_norm = normalize_label(our_label)
-                    ref_ok = any(t.lower() in ref_norm or ref_norm in t.lower() for t in entry.ref_terms)
-                    iso_ok = any(t.lower() in iso_norm or iso_norm in t.lower() for t in entry.isotone_terms)
+                    ref_ok = any(t.lower() == ref_norm or t.lower() in ref_norm for t in entry.ref_terms)
+                    iso_ok = any(iso_norm == normalize_label(t) for t in entry.isotone_terms)
                     if not ref_ok:
                         add(row.line, "glossary-ref-mismatch", f"glossary:{gid} reference terms {entry.ref_terms} do not match '{ref_val}'")
                     if not iso_ok:
-                        add(row.line, "glossary-label-mismatch", f"Our label '{our_label}' does not match glossary:{gid} allowed replacements {entry.isotone_terms}")
+                        add(row.line, "glossary-label-mismatch", f"Our label '{our_label}' does not match glossary:{gid} exact replacements {entry.isotone_terms}")
         elif status == "same" and not is_separator:
-            # Ensure a trademarked term from Glossary Section 1 is not marked 'same'
+            if part != "Shortcuts" and not labels_match_same(part, ref_val, our_label):
+                add(row.line, "same-label-mismatch", f"same row {label_col} '{our_label}' does not match reference '{ref_val}'")
             ref_norm = normalize_label(ref_val)
             kept_hit = any(k.lower() in ref_norm for k in glossary.kept_verbatim)
             if not kept_hit:
@@ -735,14 +818,13 @@ def validate_map(
                             break
 
         # Inventory cross-check & version-mismatch reconciliation
-        if not is_null(inv_id):
+        if not is_empty_or_null(inv_id):
             if inventory:
                 inv_row = inventory.get(inv_id)
                 if inv_row is None:
                     add(row.line, "unknown-inventory-id", f"inventory id '{inv_id}' not found in baseline inventory")
                 else:
                     mapped_inv_parts[inv_id].add(part)
-                    # Silent rename/move detection on version mismatch
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         inv_feat_norm = normalize_label(inv_row.feature)
                         ref_norm = normalize_label(ref_val)
@@ -816,7 +898,7 @@ def validate_map(
             ordered_containers[("Dialogs", ctx, did, dgrp)].append(row)
             loc = f"{did} > {dgrp}"
             if status != "omitted":
-                if is_null(did):
+                if is_empty_or_null(did):
                     add(row.line, "missing-dialog-id", "Dialogs row requires Dialog id")
                 tab_ord = parse_positive_int(c.get("Tab order", ""))
                 if tab_ord is None:
@@ -824,28 +906,31 @@ def validate_map(
                 else:
                     dialog_tab_orders[(ctx, did)].append((tab_ord, row.line))
                 btn_ord = c.get("Button order", "").strip()
-                if is_null(btn_ord):
+                if is_empty_or_null(btn_ord):
                     add(row.line, "missing-button-order", "Dialogs row requires non-empty Button order")
                 else:
                     dialog_button_orders[(ctx, did)].setdefault(btn_ord, row.line)
         elif part == "Shortcuts":
             ordered_containers[("Shortcuts", ctx, profile)].append(row)
-            sc = c.get("Shortcut", "null")
+            sc = c.get("Shortcut", "")
             loc = f"{scope}:{sc}"
             if scope != "global" and not re.match(r"^dialog:[A-Za-z0-9._-]+$", scope):
                 add(row.line, "bad-scope", f"Shortcuts Scope must be 'global' or 'dialog:<Dialog id>', got '{scope}'")
             if status != "omitted" and profile != default_profile:
-                if our_id not in non_shortcut_ids:
-                    add(row.line, "unknown-override-target", f"alternative-profile shortcut target '{our_id}' not found in Parts 1, 2, 4, or 5")
-                if scope.startswith("dialog:"):
+                if scope == "global":
+                    if our_id not in global_action_ids:
+                        add(row.line, "unknown-override-target", f"alternative-profile global shortcut target '{our_id}' not found in Parts 1, 2, or 4")
+                elif scope.startswith("dialog:"):
                     target_dlg = scope.split(":", 1)[1]
-                    if target_dlg not in declared_dialogs:
+                    if target_dlg not in dialog_control_ids:
                         add(row.line, "unknown-dialog-scope", f"alternative-profile dialog scope '{target_dlg}' not found in Part 5 Dialogs")
+                    elif our_id not in dialog_control_ids[target_dlg]:
+                        add(row.line, "unknown-override-target", f"alternative-profile dialog shortcut target '{our_id}' does not belong to dialog '{target_dlg}'")
         else:
             loc = ref_val
 
         # Appearance key & Our id consistency
-        if status != "omitted" and not is_null(our_id):
+        if status != "omitted" and not is_empty_or_null(our_id):
             akey = (ctx, profile, part, loc, our_id)
             if akey in appearance_keys:
                 add(row.line, "duplicate-appearance", f"duplicate appearance key {akey}")
@@ -859,7 +944,7 @@ def validate_map(
                         add(row.line, "conflicting-our-id", f"Our id '{our_id}' reused with different label '{our_label}' (first '{prev_lbl}' at line {prev_line})")
                 else:
                     our_id_labels[our_id] = (our_label, row.line)
-                if not is_null(inv_id):
+                if not is_empty_or_null(inv_id):
                     if our_id in our_id_inv and our_id_inv[our_id][0] != inv_id:
                         add(row.line, "conflicting-our-id", f"Our id '{our_id}' bound to different inventory id '{inv_id}' (first '{our_id_inv[our_id][0]}' at line {our_id_inv[our_id][1]})")
                     else:
@@ -869,76 +954,98 @@ def validate_map(
 
         # Shortcut syntax & collection
         if part in ("Menus", "Tools", "Panels", "Dialogs", "Shortcuts") and status != "omitted":
-            sc = c.get("Shortcut", "null")
+            sc = c.get("Shortcut", "")
             if not is_null(sc):
                 if not validate_shortcut_syntax(sc):
                     add(row.line, "malformed-shortcut", f"shortcut '{sc}' must follow Ctrl+Shift+Alt+<Key> order")
                 else:
                     grp = c.get("Group", "") if part == "Tools" else ""
-                    raw_bindings.append((row, ctx, profile, scope, loc, sc, grp))
+                    sc_cycle = c.get("Shift cycle", "no").lower() if part == "Tools" else "no"
+                    raw_bindings.append((row, ctx, profile, scope, loc, sc, grp, sc_cycle))
 
-    # Pass C: container ordering, monotonic Ref order, own analog + separator placement
+    # Pass C: container ordering, monotonic Ref order IN DISPLAY ORDER, own analog + immediate separator placement
     for ckey, crows in ordered_containers.items():
         part = ckey[0]
         # 1. Contiguous 1..N Order check
-        orders = [(parse_positive_int(r.cells.get("Order", "")), r.line) for r in crows if not is_null(r.cells.get("Order", ""))]
-        ord_vals = [o for o, _ in orders if o is not None]
+        displayed: list[tuple[int, TableRow]] = []
         seen_o: set[int] = set()
-        for o, lno in orders:
-            if o is None:
-                continue
-            if o in seen_o:
-                add(lno, "duplicate-position", f"duplicate Order {o} in {ckey}")
-            seen_o.add(o)
+        for r in crows:
+            o = parse_positive_int(r.cells.get("Order", ""))
+            if o is not None:
+                if o in seen_o:
+                    add(r.line, "duplicate-position", f"duplicate Order {o} in {ckey}")
+                seen_o.add(o)
+                displayed.append((o, r))
+        ord_vals = [o for o, _ in displayed]
         if ord_vals and sorted(ord_vals) != list(range(1, len(ord_vals) + 1)):
             add(crows[0].line, "non-contiguous-order", f"Order values {ord_vals} in {ckey} are not contiguous 1..{len(ord_vals)}")
 
-        # 2. Strictly increasing Ref order among non-null Ref order rows
+        # 2. Strictly increasing Ref order in DISPLAY Order (swapping Order cells must fail!)
+        displayed_sorted = [r for _, r in sorted(displayed, key=lambda pair: (pair[0], pair[1].line))]
         last_ref: int | None = None
-        for r in crows:
+        for r in displayed_sorted:
             ro = parse_positive_int(r.cells.get("Ref order", ""))
             if ro is not None:
                 if last_ref is not None and ro <= last_ref:
-                    add(r.line, "ref-order-violation", f"Ref order {ro} is not strictly greater than previous {last_ref} in {ckey}")
+                    add(r.line, "ref-order-violation", f"Ref order {ro} is not strictly greater than previous {last_ref} in display Order of {ckey}")
                 last_ref = ro
 
-        # 3. Own row placement rules
+        # 3. Own row placement rules (in display Order)
         if part == "Shortcuts":
             seen_own = False
-            for r in crows:
+            for r in displayed_sorted:
                 st = r.cells.get("Status", "")
                 if st == "own":
                     seen_own = True
                 elif seen_own and not is_null(r.cells.get("Ref order", "")):
                     add(r.line, "own-shortcut-order", f"reference shortcut appears after own shortcut in {ckey}")
         else:
-            # Separator-bearing parts: Menus, Tools, Options bar, Panels, Dialogs
-            non_own_refs: set[str] = set()
-            for r in crows:
-                if r.cells.get("Status", "") != "own":
+            def is_sep_row(r: TableRow) -> bool:
+                return (part == "Menus" and r.cells.get("Ref path", "") == "---") or r.cells.get("Our label", "") == "---"
+
+            # Map each reference identifier to its index in displayed_sorted
+            ref_index: dict[str, int] = {}
+            for idx, r in enumerate(displayed_sorted):
+                if r.cells.get("Status", "") != "own" and not is_sep_row(r):
                     for k in ("Ref path", "Tool", "Control", "Panel", "Our id", "Inventory id"):
                         v = r.cells.get(k, "")
-                        if not is_null(v):
-                            non_own_refs.add(v.strip())
-            for idx, r in enumerate(crows):
+                        if v and not is_null(v):
+                            ref_index[v.strip()] = idx
+
+            for idx, r in enumerate(displayed_sorted):
                 if r.cells.get("Status", "") != "own":
                     continue
-                is_sep = (part == "Menus" and r.cells.get("Ref path", "") == "---") or r.cells.get("Our label", "") == "---"
                 am = ANALOG_REF_RE.search(r.cells.get("Notes", ""))
                 if not am:
                     add(r.line, "missing-analog", "own row Notes must cite 'analog:<ref_path_or_id>'")
-                else:
-                    analog_target = am.group(1).strip()
-                    if analog_target not in non_own_refs:
-                        add(r.line, "unresolved-analog", f"analog '{analog_target}' not found among non-own rows in {ckey}")
-                if not is_sep:
-                    # Must sit behind a separator ('---') in this container
-                    has_preceding_sep = any(
-                        ((part == "Menus" and prev.cells.get("Ref path", "") == "---") or prev.cells.get("Our label", "") == "---")
-                        for prev in crows[:idx]
+                    continue
+                analog_target = am.group(1).strip()
+                if analog_target not in ref_index:
+                    add(r.line, "unresolved-analog", f"analog '{analog_target}' not found among displayed non-own rows in {ckey}")
+                    continue
+                if is_sep_row(r):
+                    continue
+                a_idx = ref_index[analog_target]
+                if idx <= a_idx:
+                    add(r.line, "own-placement-order", f"own row '{r.cells.get('Our id', '')}' must appear after its analog '{analog_target}' in {ckey}")
+                    continue
+                between = displayed_sorted[a_idx + 1 : idx]
+                sep_positions = [j for j, br in enumerate(between) if is_sep_row(br)]
+                if not sep_positions:
+                    add(r.line, "missing-own-separator", f"own row '{r.cells.get('Our id', '')}' must be placed behind a separator ('---') after its analog '{analog_target}' in {ckey}")
+                    continue
+                first_sep = sep_positions[0]
+                # No unrelated non-own reference row may sit between the analog and the own separator
+                intervening_ref = [
+                    br for br in between[:first_sep]
+                    if br.cells.get("Status", "") != "own" and not is_sep_row(br)
+                ]
+                if intervening_ref:
+                    add(
+                        r.line,
+                        "own-placement-displaced",
+                        f"own row '{r.cells.get('Our id', '')}' (analog '{analog_target}') is separated from its analog by unrelated reference row '{intervening_ref[0].cells.get('Our id', '')}'",
                     )
-                    if not has_preceding_sep:
-                        add(r.line, "missing-own-separator", f"own row '{r.cells.get('Our id', '')}' must be placed behind a separator ('---') in {ckey}")
 
     # Pass D: Tool-group defaults & Dialog tab/button orders
     for (ctx, grp), def_lines in tool_group_defaults.items():
@@ -966,8 +1073,7 @@ def validate_map(
     concrete_contexts = [c for c in all_contexts if c != "common"] or ["default"]
     common_apps = ctx_appearances.get("common", {})
 
-    # Check override ambiguity for each mode context
-    overridden_common: dict[str, set[tuple[str, str, str]]] = defaultdict(set)  # mode -> {(part, loc, our_id)}
+    overridden_common: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
     for mode in concrete_contexts:
         if mode == "common":
             continue
@@ -988,58 +1094,58 @@ def validate_map(
                             )
                         else:
                             target_loc = ov_m.group(1).strip()
-                            matching = [cl for cl, _ in common_locs if cl == target_loc]
-                            if not matching:
+                            if not any(cl == target_loc for cl, _ in common_locs):
                                 add(mrow.line, "unknown-override-location", f"overrides:{target_loc} does not match any common appearance of '{our_id}' in {part}")
                             else:
                                 overridden_common[mode].add((part, target_loc, our_id))
                     else:
                         overridden_common[mode].add((part, common_locs[0][0], our_id))
 
-    # Build effective bindings per (mode, profile)
     all_profiles = sorted({b[2] for b in raw_bindings} | {default_profile})
     for mode in concrete_contexts:
         for prof in all_profiles:
-            eff_global: dict[str, list[tuple[TableRow, str, str]]] = defaultdict(list)  # sc -> [(row, part, group)]
-            eff_dialog: dict[tuple[str, str], list[TableRow]] = defaultdict(list)  # (dlg_id, sc) -> [row]
+            eff_global: dict[str, list[tuple[TableRow, str, str, str]]] = defaultdict(list)  # sc -> [(row, part, group, shift_cycle)]
+            eff_dialog: dict[tuple[str, str], list[TableRow]] = defaultdict(list)
 
-            # Collect base (default_profile) bindings overridden in prof by Part 7
-            alt_rebound_ids: set[tuple[str, str]] = set()  # (scope, our_id)
+            alt_rebound_ids: set[tuple[str, str]] = set()
             if prof != default_profile:
-                for row, ctx, p, scope, loc, sc, grp in raw_bindings:
+                for row, ctx, p, scope, loc, sc, grp, sc_cycle in raw_bindings:
                     if p == prof and ctx in ("common", mode):
                         alt_rebound_ids.add((scope, row.cells.get("Our id", "")))
 
-            for row, ctx, p, scope, loc, sc, grp in raw_bindings:
+            for row, ctx, p, scope, loc, sc, grp, sc_cycle in raw_bindings:
                 if ctx not in ("common", mode):
                     continue
                 our_id = row.cells.get("Our id", "")
                 if ctx == "common" and (row.part, loc, our_id) in overridden_common[mode]:
                     continue
-                # Include bindings for this profile, plus inherited default-profile bindings not rebound in prof
+                # Inherit ALL default_profile bindings (including default-profile Part 7 gestures) unless rebound in prof
                 if p == prof:
                     pass
-                elif prof != default_profile and p == default_profile and row.part != "Shortcuts":
+                elif prof != default_profile and p == default_profile:
                     if (scope, our_id) in alt_rebound_ids:
                         continue
                 else:
                     continue
 
                 if scope == "global":
-                    for prev_row, prev_part, prev_grp in eff_global[sc]:
-                        same_tool_group = (
+                    for prev_row, prev_part, prev_grp, prev_cycle in eff_global[sc]:
+                        same_tool_letter_cycle = (
                             row.part == "Tools"
                             and prev_part == "Tools"
                             and grp == prev_grp
                             and grp != ""
+                            and sc_cycle == "yes"
+                            and prev_cycle == "yes"
+                            and bool(SINGLE_LETTER_RE.match(sc))
                         )
-                        if not same_tool_group and our_id != prev_row.cells.get("Our id", ""):
+                        if not same_tool_letter_cycle and our_id != prev_row.cells.get("Our id", ""):
                             add(
                                 row.line,
                                 "duplicate-shortcut",
                                 f"shortcut '{sc}' in ({mode}, {prof}) collides with '{prev_row.cells.get('Our id', '')}' (line {prev_row.line})",
                             )
-                    eff_global[sc].append((row, row.part, grp))
+                    eff_global[sc].append((row, row.part, grp, sc_cycle))
                 elif scope.startswith("dialog:"):
                     dlg_id = scope.split(":", 1)[1]
                     for prev_row in eff_dialog[(dlg_id, sc)]:
@@ -1086,9 +1192,6 @@ def run_check(
     todo_dir: Path,
     repo_root: Path,
 ) -> tuple[int, list[str], list[str]]:
-    glossary = parse_glossary(glossary_path)
-    backlog_ids = parse_backlog_ids(backlog_path)
-    todo_sections = parse_todo_sections(todo_dir)
     required_maps = required_maps_from_todo13(todo_dir)
 
     map_files = sorted(
@@ -1109,6 +1212,10 @@ def run_check(
             return 1, errors, summaries
         summaries.append("layout-map: 0 map(s) present (0 required); nothing to check yet")
         return 0, [], summaries
+
+    glossary = parse_glossary(glossary_path)
+    backlog_ids = parse_backlog_ids(backlog_path)
+    todo_sections = parse_todo_sections(todo_dir)
 
     for mp in map_files:
         findings, summary = validate_map(
@@ -1170,15 +1277,27 @@ BASE_GLOSSARY = """# Test Glossary
 """
 
 BASE_BACKLOG = """# Backlog
-- **B-047** Content Credentials
+
+**History.** B-001 was promoted and retired.
+
+## Entries
+
+- [B-047] Content Credentials -- app: suite -- source: parity-c2pa -- added: 2026-09-26
 """
 
 BASE_TODO13 = """# TODO-13
-| §1 | Format | [x] |
-| §2 | Checker | [ ] |
-| §3 | Stilus | [ ] |
-| §4 | Gesso | [ ] |
-| §5 | Albumen | [ ] |
+
+## Implementation Order
+
+| Order | Section | Deliverable | Depends On | Status |
+| :---: | :-----: | --- | --- | :----: |
+| 1 | §1 | Format | D00 T07 §4 | [x] |
+| 2 | §2 | Checker | §1 | [ ] |
+| 3 | §7 | Citations | §1 | [ ] |
+| 4 | §3 | Stilus map | §2 | [ ] |
+| 5 | §6 | Helpers | §2 | [ ] |
+| 6 | §4 | Gesso map | §3 | [ ] |
+| 7 | §5 | Albumen map | §2 | [ ] |
 
 ## 1. Format
 ## 2. Checker
@@ -1209,7 +1328,7 @@ def build_valid_map(capture_rel: str, *, cap_ver: str = "30.8", baseline_name: s
 ### Object
 
 | Context | Ref order | Order | Ref path | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |
-| --- | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `default` | 1 | 1 | `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `{baseline_note}` | `glossary:image-trace` |
 
 ## 2. Tools
@@ -1232,7 +1351,7 @@ def build_valid_map(capture_rel: str, *, cap_ver: str = "30.8", baseline_name: s
 | --- | --- | --- | :---: | :---: | :---: | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `default` | `Layers` | `right` | 1 | 1 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `F7` | `same` | `built` | `driven` | `{baseline_note}` |  |
 | `default` | `Magic Wand` | `right` | 1 | 2 | 1 | 1 | `no` | `panel` | `null` | `panel.magic_wand` | `Magic Wand` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
-| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Magic Wand tolerance` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
+| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Magic Wand` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
 
 ## 5. Dialogs
 
@@ -1297,16 +1416,14 @@ def run_self_test() -> int:
         todo13_path = todo_dir / "01-core" / "TODO-13-isotone-layout-maps.md"
         todo13_path.write_text(BASE_TODO13, encoding="utf-8")
 
-        def run_on(map_text: str | None, *, todo13_text: str = BASE_TODO13, extra_maps: dict[str, str] | None = None) -> tuple[int, list[str], list[str]]:
+        def run_on(map_text: str | None, *, todo13_text: str = BASE_TODO13, inv_text: str = BASE_INVENTORY) -> tuple[int, list[str], list[str]]:
             for old in maps_dir.glob("*.md"):
                 if old.name != "glossary.md":
                     old.unlink()
+            (inv_dir / "illustrator-30.8.md").write_text(inv_text, encoding="utf-8")
             todo13_path.write_text(todo13_text, encoding="utf-8")
             if map_text is not None:
                 (maps_dir / "stilus.md").write_text(map_text, encoding="utf-8")
-            if extra_maps:
-                for fn, txt in extra_maps.items():
-                    (maps_dir / fn).write_text(txt, encoding="utf-8")
             return run_check(
                 maps_dir=maps_dir,
                 inventory_dir=inv_dir,
@@ -1330,24 +1447,53 @@ def run_self_test() -> int:
             f"rc={rc} errs={errs} sums={sums}",
         )
 
-        # 3. Missing inventory rows across preference, panel-option, panel, dialog, tool
+        # 3. Empty/unreadable inventory must fail (never silently pass 0/0)
+        rc, errs, _ = run_on(valid_txt, inv_text="# Empty\n")
+        check_case("empty-inventory-fails", rc == 1 and any("empty-inventory" in e for e in errs), f"errs={errs}")
+
+        # 4. Directory / escaping capture source must fail
+        rc, errs, _ = run_on(build_valid_map("."))
+        check_case("dir-capture-fails", rc == 1 and any("missing-source" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(build_valid_map("../outside.json"))
+        check_case("escape-capture-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        # 5. Retired backlog ID (B-001 in History prose) must fail; live B-047 passes
+        rc, errs, _ = run_on(valid_txt.replace("`operator decision 2026-09-26`", "`B-001`"))
+        check_case("retired-backlog-fails", rc == 1 and any("unknown-backlog-id" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("`operator decision 2026-09-26`", "`B-047`"))
+        check_case("live-backlog-passes", rc == 0 and not errs, f"errs={errs}")
+
+        # 6. Non-literal null placeholder (--) must fail
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `null` | 4 | `null` |", "| `default` | `--` | 4 | `null` |"))
+        check_case("non-literal-null-fails", rc == 1 and any("invalid-null" in e for e in errs), f"errs={errs}")
+
+        # 7. Missing inventory rows across preference, panel-option, panel, dialog, tool
         for inv_id in ("AI-0958", "AI-0107", "AI-0822", "AI-0957", "AI-0100"):
             mod = "\n".join(l for l in valid_txt.splitlines() if f"`{inv_id}`" not in l)
             rc, errs, _ = run_on(mod)
             check_case(f"missing-inv-{inv_id}", rc == 1 and any(inv_id in e and "missing-inventory-id" in e for e in errs), f"errs={errs}")
 
-        # 4. Wrong part for inventory id (put panel-option AI-0107 only in Menus)
+        # 8. Dialog row placed ONLY in Menus (omitting Dialogs) must fail mandatory Dialogs coverage
+        dlg_only_menu = "\n".join(l for l in valid_txt.splitlines() if "`AI-0957`" not in l).replace("`AI-0960`", "`AI-0957`")
+        rc, errs, _ = run_on(dlg_only_menu)
+        check_case("dialog-in-menus-only-fails", rc == 1 and any("wrong-inventory-part" in e and "AI-0957" in e for e in errs), f"errs={errs}")
+
+        # 9. Wrong part for panel-option & unknown inventory id
         wrong_part = valid_txt.replace("| `AI-0107` |", "| `null` |").replace("`AI-0960`", "`AI-0107`")
         rc, errs, _ = run_on(wrong_part)
         check_case("wrong-inventory-part", rc == 1 and any("wrong-inventory-part" in e and "AI-0107" in e for e in errs), f"errs={errs}")
 
-        # 5. Unknown inventory id
         rc, errs, _ = run_on(valid_txt.replace("`AI-0960`", "`AI-9999`"))
         check_case("unknown-inventory-id", rc == 1 and any("unknown-inventory-id" in e for e in errs), f"errs={errs}")
 
-        # 6. Glossary: wrong label with right citation, unrelated citation, trademark marked same
-        rc, errs, _ = run_on(valid_txt.replace("| `Vector Trace` | `null` | `renamed`", "| `Image Trace` | `null` | `renamed`"))
-        check_case("glossary-wrong-label", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
+        # 10. Glossary: partial replacement, wrong label, unrelated citation, trademark marked same, same-label mismatch
+        rc, errs, _ = run_on(valid_txt.replace("| `Vector Trace` | `null` | `renamed`", "| `Vector` | `null` | `renamed`"))
+        check_case("glossary-partial-label-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `File > Save` | `AI-0961` | `file.save` | `Save` |", "| `File > Save` | `AI-0961` | `file.save` | `Erase` |"))
+        check_case("same-label-mismatch-fails", rc == 1 and any("same-label-mismatch" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("`glossary:image-trace`", "`glossary:neural-filters`"))
         check_case("glossary-unrelated-citation", rc == 1 and any("glossary-app-mismatch" in e or "glossary-ref-mismatch" in e for e in errs), f"errs={errs}")
@@ -1355,15 +1501,20 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(valid_txt.replace("| `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |", "| `Image Trace` | `null` | `same` | `planned: D01 T13 §3` | `driven` | `same` |  |"))
         check_case("trademark-marked-same", rc == 1 and any("trademark-marked-same" in e for e in errs), f"errs={errs}")
 
-        # 7. Placement: broken Ref order (alphabetical swap), own without separator, unresolved analog
-        swapped = valid_txt.replace(
-            "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |\n"
-            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |",
-            "| `default` | 2 | 1 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
-            "| `default` | 1 | 2 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |",
+        # 11. Placement: swapped Order cells (keeping row order!), own displaced past unrelated row, own without separator, unresolved analog
+        swapped_ord = valid_txt.replace(
+            "| `default` | 1 | 1 | `File > New`",
+            "| `default` | 1 | 2 | `File > New`",
+        ).replace(
+            "| `default` | 2 | 2 | `File > Save`",
+            "| `default` | 2 | 1 | `File > Save`",
         )
-        rc, errs, _ = run_on(swapped)
-        check_case("ref-order-violation", rc == 1 and any("ref-order-violation" in e for e in errs), f"errs={errs}")
+        rc, errs, _ = run_on(swapped_ord)
+        check_case("swapped-order-cells-fails", rc == 1 and any("ref-order-violation" in e for e in errs), f"errs={errs}")
+
+        displaced_own = valid_txt.replace("`analog:File > Save`", "`analog:File > New`")
+        rc, errs, _ = run_on(displaced_own)
+        check_case("displaced-own-fails", rc == 1 and any("own-placement-displaced" in e for e in errs), f"errs={errs}")
 
         no_sep = "\n".join(l for l in valid_txt.splitlines() if "sep.file_own" not in l).replace("| `null` | 4 | `null` | `null` | `file.export_webp`", "| `null` | 3 | `null` | `null` | `file.export_webp`")
         rc, errs, _ = run_on(no_sep)
@@ -1373,25 +1524,25 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(bad_analog)
         check_case("unresolved-analog", rc == 1 and any("unresolved-analog" in e for e in errs), f"errs={errs}")
 
-        # 8. Version mismatch: missing capture source & silent rename
-        rc, errs, _ = run_on(build_valid_map("missing-capture.json"))
-        check_case("missing-source", rc == 1 and any("missing-source" in e for e in errs), f"errs={errs}")
+        # 12. Version header & stale baseline note & silent rename
+        rc, errs, _ = run_on(build_valid_map("capture.json", cap_ver="unknown"))
+        check_case("missing-captured-version", rc == 1 and any("missing-captured-version" in e for e in errs), f"errs={errs}")
 
-        mismatch_map = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace("`File > New`", "`File > Create Canvas`")
+        rc, errs, _ = run_on(build_valid_map("capture.json", cap_ver="32.1", baseline_note="same-in-9.9"))
+        check_case("stale-baseline-note", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        mismatch_map = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace("`File > New`", "`File > Create Canvas`").replace("| `New` |", "| `Create Canvas` |")
         rc, errs, _ = run_on(mismatch_map)
         check_case("unreconciled-version-change", rc == 1 and any("unreconciled-version-change" in e for e in errs), f"errs={errs}")
 
-        # 9. Cross-field Status x Availability & nonexistent B-NNN
+        # 13. Cross-field Status x Availability & unresolved planned
         rc, errs, _ = run_on(valid_txt.replace("| `omitted` | `n/a`", "| `omitted` | `built`"))
         check_case("omitted-bad-avail", rc == 1 and any("invalid-availability" in e for e in errs), f"errs={errs}")
-
-        rc, errs, _ = run_on(valid_txt.replace("`operator decision 2026-09-26`", "`B-999`"))
-        check_case("omitted-unknown-backlog", rc == 1 and any("unknown-backlog-id" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("`planned: D01 T13 §3`", "`planned: D99 T99 §9`"))
         check_case("unresolved-planned", rc == 1 and any("unresolved-planned" in e for e in errs), f"errs={errs}")
 
-        # 10. Surface structure: duplicate Tab order, two tool defaults, missing Options bar Tool id
+        # 14. Surface structure: duplicate Tab order, two tool defaults, missing Options bar Tool id
         dup_tab = valid_txt.replace(
             "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |",
             "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |\n"
@@ -1408,7 +1559,24 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(bad_opt_tool)
         check_case("unknown-tool-id", rc == 1 and any("unknown-tool-id" in e for e in errs), f"errs={errs}")
 
-        # 11. Keyboard scopes: malformed shortcut, global collision, same-dialog collision, inherited common collision, ambiguous override, alt-profile bad target
+        # 15. Keyboard scopes: non-letter/non-cycling tool collision, alt-profile colliding with inherited Part 7 Space, alt-profile targeting Terminology/wrong dialog
+        non_cycle_tools = valid_txt.replace("| `M` | `yes` |", "| `Ctrl+F7` | `no` |")
+        rc, errs, _ = run_on(non_cycle_tools)
+        check_case("non-cycling-tool-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
+
+        alt_space_clash = valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` |", "| `coreldraw` | `global` | 1 | 1 | `Space` |")
+        rc, errs, _ = run_on(alt_space_clash)
+        check_case("alt-profile-inherits-part7-space", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
+
+        alt_term_target = valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `tool.rectangle` |", "| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `term.iso_grid` |")
+        rc, errs, _ = run_on(alt_term_target)
+        check_case("alt-profile-terminology-target-fails", rc == 1 and any("unknown-override-target" in e for e in errs), f"errs={errs}")
+
+        alt_wrong_dlg = valid_txt.replace("| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.prefs.ui` |", "| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.new.width` |")
+        rc, errs, _ = run_on(alt_wrong_dlg)
+        check_case("alt-profile-wrong-dialog-control-fails", rc == 1 and any("unknown-override-target" in e for e in errs), f"errs={errs}")
+
+        # Malformed shortcut, global collision, same-dialog collision, inherited common collision, ambiguous override
         rc, errs, _ = run_on(valid_txt.replace("`Ctrl+N`", "`Shift+Ctrl+N`"))
         check_case("malformed-shortcut", rc == 1 and any("malformed-shortcut" in e for e in errs), f"errs={errs}")
 
@@ -1423,7 +1591,6 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(same_dlg_sc)
         check_case("duplicate-dialog-shortcut", rc == 1 and any("duplicate-dialog-shortcut" in e for e in errs), f"errs={errs}")
 
-        # Inherited common collision
         inh_map = valid_txt.replace("| `default` | 2 | 2 | `File > Save`", "| `common` | 2 | 2 | `File > Save`").replace(
             "| `default` | `Selection` | 1 | 1 | `Selection tool` | `yes` | `AI-0001` | `tool.select` | `Selection` | `V`",
             "| `develop` | `Selection` | 1 | 1 | `Selection tool` | `yes` | `AI-0001` | `tool.select` | `Selection` | `Ctrl+S`",
@@ -1431,7 +1598,6 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(inh_map)
         check_case("inherited-common-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
 
-        # Ambiguous override when common has 2 appearances of same Our id in same Part vs location-specific override
         ambig_map = valid_txt.replace(
             "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |",
             "| `common` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
@@ -1448,23 +1614,16 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(resolved_ov)
         check_case("location-specific-override-ok", not any("ambiguous-override" in e or "unknown-override-location" in e for e in errs), f"errs={errs}")
 
-        # Alt-profile targeting absent command or absent dialog
-        rc, errs, _ = run_on(valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `tool.rectangle` | `Rectangle`", "| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `tool.missing` | `Missing`"))
-        check_case("unknown-override-target", rc == 1 and any("unknown-override-target" in e for e in errs), f"errs={errs}")
-
-        rc, errs, _ = run_on(valid_txt.replace("`dialog:dlg.prefs_general`", "`dialog:dlg.missing`"))
-        check_case("unknown-dialog-scope", rc == 1 and any("unknown-dialog-scope" in e for e in errs), f"errs={errs}")
-
-        # 12. Required-map deletion guard (both single required map and one of two required maps)
-        todo13_one = BASE_TODO13.replace("| §3 | Stilus | [ ] |", "| §3 | Stilus | [x] |")
+        # 16. Required-map deletion guard on 5-column production Implementation Order table
+        todo13_one = BASE_TODO13.replace("| 4 | §3 | Stilus map | §2 | [ ] |", "| 4 | §3 | Stilus map | §2 | [x] |")
         rc, errs, _ = run_on(None, todo13_text=todo13_one)
         check_case("missing-only-required-map", rc == 1 and any("missing-required-map" in e and "stilus.md" in e for e in errs), f"errs={errs}")
 
-        todo13_two = todo13_one.replace("| §4 | Gesso | [ ] |", "| §4 | Gesso | [x] |")
+        todo13_two = todo13_one.replace("| 6 | §4 | Gesso map | §3 | [ ] |", "| 6 | §4 | Gesso map | §3 | [x] |")
         rc, errs, _ = run_on(valid_txt, todo13_text=todo13_two)
         check_case("missing-one-of-two-required-maps", rc == 1 and any("missing-required-map" in e and "gesso.md" in e for e in errs), f"errs={errs}")
 
-        # 13. Production CLI round-trip: clean -> delete 1 dialog + 1 tool -> restore
+        # 17. Production CLI round-trip: clean -> delete 1 dialog + 1 tool -> restore
         (maps_dir / "stilus.md").write_text(valid_txt, encoding="utf-8")
         todo13_path.write_text(BASE_TODO13, encoding="utf-8")
         cli_base = [

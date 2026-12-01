@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib.util
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,32 +13,58 @@ SCRIPT = ROOT / "scripts" / "layout-map.py"
 CHECK_ALL = ROOT / "scripts" / "check-all.ps1"
 PLAN_YML = ROOT / ".github" / "workflows" / "plan.yml"
 AGENTS_MD = ROOT / "AGENTS.md"
+REAL_TODO13 = ROOT / "todo" / "01-core" / "TODO-13-isotone-layout-maps.md"
+
+spec = importlib.util.spec_from_file_location("layout_map_mod", SCRIPT)
+assert spec is not None and spec.loader is not None
+layout_map = importlib.util.module_from_spec(spec)
+sys.modules["layout_map_mod"] = layout_map
+spec.loader.exec_module(layout_map)
 
 
 class LayoutMapIntegrationTests(unittest.TestCase):
     def test_check_all_lists_and_orders_layout_map_gates_after_design_lint(self) -> None:
         text = CHECK_ALL.read_text(encoding="utf-8")
-        # Header comment lists both invocations
         header = text.split("#>", 1)[0]
-        self.assertIn("python scripts/layout-map.py --self-test", header)
-        self.assertIn("python scripts/layout-map.py", header)
-        # Executable invocations appear after design-lint baseline
+        self.assertRegex(header, r"python scripts/layout-map\.py --self-test")
+        self.assertRegex(header, r"python scripts/layout-map\.py(?![ \t]+--self-test)")
         idx_dl = text.index("Invoke-PythonGate 'design-lint baseline'")
         idx_st = text.index("Invoke-PythonGate 'layout-map self-test' 'layout-map.py' @('--self-test')")
         idx_lm = text.index("Invoke-PythonGate 'layout-map' 'layout-map.py' @()")
         self.assertLess(idx_dl, idx_st)
         self.assertLess(idx_st, idx_lm)
 
-    def test_plan_yml_has_executable_steps_for_both_invocations(self) -> None:
+    def test_plan_yml_has_independent_executable_steps_for_both_invocations(self) -> None:
         text = PLAN_YML.read_text(encoding="utf-8")
-        self.assertIn("run: python3 scripts/layout-map.py --self-test", text)
-        self.assertIn("run: python3 scripts/layout-map.py", text)
+        self.assertRegex(text, r"(?m)^\s*run:\s*python3 scripts/layout-map\.py --self-test\s*$")
+        self.assertRegex(text, r"(?m)^\s*run:\s*python3 scripts/layout-map\.py\s*$")
 
     def test_agents_md_documents_layout_map_in_scripts_table_and_validation_block(self) -> None:
         text = AGENTS_MD.read_text(encoding="utf-8")
         self.assertIn("`layout-map.py`", text)
-        self.assertIn("python scripts/layout-map.py --self-test", text)
-        self.assertIn("python scripts/layout-map.py", text)
+        self.assertRegex(text, r"(?m)^python scripts/layout-map\.py --self-test(?:\s+#.*)?$")
+        self.assertRegex(text, r"(?m)^python scripts/layout-map\.py(?:\s+#.*)?$")
+
+    def test_real_todo13_implementation_order_table_parses_stamped_maps(self) -> None:
+        # Prove required_maps_from_todo13 reads the ACTUAL production TODO-13 table format
+        real_text = REAL_TODO13.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            todo_dir = tmp / "todo"
+            (todo_dir / "01-core").mkdir(parents=True)
+            t13 = todo_dir / "01-core" / "TODO-13-isotone-layout-maps.md"
+            t13.write_text(real_text, encoding="utf-8")
+            self.assertEqual(layout_map.required_maps_from_todo13(todo_dir), set())
+
+            stamped_stilus = re.sub(
+                r"(\|\s*4\s*\|\s*§3\s*\|[^|]+\|[^|]+\|\s*)\[ \](\s*\|)",
+                r"\1[x]\2",
+                real_text,
+                count=1,
+            )
+            self.assertNotEqual(stamped_stilus, real_text)
+            t13.write_text(stamped_stilus, encoding="utf-8")
+            self.assertEqual(layout_map.required_maps_from_todo13(todo_dir), {"stilus.md"})
 
     def test_failing_checker_propagates_nonzero_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
