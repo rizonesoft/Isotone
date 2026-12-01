@@ -6318,13 +6318,12 @@ def design_sections(todos: list[Todo]) -> tuple[dict[str, dict], list[tuple[str,
     found: dict[str, dict] = {}
     problems: list[tuple[str, str]] = []
     for todo in todos:
+        p = design_root() / todo.path
         try:
-            text = (REPO / todo.path).read_text(encoding="utf-8")
-        except OSError:
-            try:
-                text = Path(todo.path).read_text(encoding="utf-8")
-            except OSError:
-                continue
+            text = p.read_text(encoding="utf-8")
+        except OSError as exc:
+            problems.append(("design-malformed", f"{todo.path}: cannot read TODO file for design checks ({exc})"))
+            continue
         raw = text.replace("\r\n", "\n").split("\n")
         try:
             kept, _ = _fenced_flags(raw)
@@ -6338,11 +6337,17 @@ def design_sections(todos: list[Todo]) -> tuple[dict[str, dict], list[tuple[str,
             heading = BODY_RE.match(line)
             if heading:
                 current = int(heading.group("num"))
-                found.setdefault(f"{prefix} §{current}", {"design": [], "deviations": [], "where": f"{todo.path}:{lineno}"})
+                entry = found.setdefault(
+                    f"{prefix} §{current}",
+                    {"design": [], "deviations": [], "where": f"{todo.path}:{lineno}", "lines": []},
+                )
+                entry["lines"].append(line)
                 continue
             if line.startswith("## "):
                 current = None
                 continue
+            if current is not None:
+                found[f"{prefix} §{current}"]["lines"].append(line)
             is_dev = DESIGN_DEVIATION_ATTEMPT_RE.match(line)
             is_design = not is_dev and DESIGN_ATTEMPT_RE.match(line)
             if not (is_dev or is_design):
@@ -6439,45 +6444,21 @@ LAYOUT_MAP_BY_DOMAIN: dict[str, tuple[str, str, str]] = {
     "09": ("folium", "D09 T01 §3", "docs/design/layout-maps/folium.md"),
 }
 
-# Surface keywords and design specs that indicate a section builds or changes
+# Surface keywords and component specs that indicate a section builds or changes
 # a menu, tool rail/toolbar/tool strip, options/property bar, panel, or dialog.
+# Citing `shell-layout.md` alone (for example a viewport/canvas section) does not
+# trigger the rule.
 LAYOUT_SURFACE_RE = re.compile(
     r"(?:"
-    r"\b(?:menu\s+bar|every\s+menu|[a-z]+\s+menu|menus|tool\s+rail|toolbar|tool\s+strip|"
-    r"options\s+bar|property\s+bar|panels?|dialogs?)\b"
-    r"|docs/design/(?:shell-layout\.md|components/(?:Menu|Dialog|Panel|ToolRail|Toolbar|OptionsBar|WindowChrome)/)"
+    r"\b(?:menu[\s-]+bars?|every\s+menu|[a-z]+\s+menus?|menus|tool[\s-]+rails?|toolbars?|"
+    r"tool[\s-]+strips?|options[\s-]+bars?|property[\s-]+bars?|panels?|dialogs?)\b"
+    r"|docs/design/components/(?:Menu|Dialog|Panel|ToolRail|Toolbar|OptionsBar)/"
     r")",
     re.IGNORECASE,
 )
 
 
-def _section_layout_body(t: Todo, s: Section) -> str:
-    """Return the section text from its heading up to the next `## ` heading."""
-    p = Path(t.path)
-    if not p.is_file():
-        p = TODO_DIR.parent / t.path
-    try:
-        lines = p.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return ""
-    out: list[str] = []
-    for idx in range(max(0, s.line - 1), len(lines)):
-        if idx > max(0, s.line - 1) and lines[idx].startswith("## "):
-            break
-        out.append(lines[idx])
-    return "\n".join(out)
-
-
-def _normalize_section_dep(dom: str, todo_num: str, raw_dep: str) -> str:
-    r = raw_dep.strip()
-    if r.startswith("§"):
-        return f"D{dom} T{todo_num} {r}"
-    if r.startswith("T"):
-        return f"D{dom} {r}"
-    return r
-
-
-def _section_reaches_dep(start: str, target: str, deps_map: dict[str, set[str]]) -> bool:
+def _section_reaches_dep(start: str, target: str, edges: dict[str, list[str]]) -> bool:
     seen: set[str] = set()
     stack = [start]
     while stack:
@@ -6487,7 +6468,7 @@ def _section_reaches_dep(start: str, target: str, deps_map: dict[str, set[str]])
         if cur in seen:
             continue
         seen.add(cur)
-        for nxt in deps_map.get(cur, ()):
+        for nxt in edges.get(cur, ()):
             if nxt not in seen:
                 stack.append(nxt)
     return False
@@ -6619,12 +6600,10 @@ def design_findings(todos: list[Todo]) -> list[tuple[str, str]]:
     # Layout-map dependency and citation rule (D01 T13 §7): every app surface
     # section building or changing a menu, tool rail/toolbar/tool strip,
     # options/property bar, panel, or dialog must depend (directly or
-    # transitively) on its app's layout-map producer and cite
-    # `docs/design/layout-maps/<app>.md` on `**Design:**` once that map exists.
-    deps_map: dict[str, set[str]] = {}
-    for ref, (t, num, s) in sections.items():
-        dom = t.domain.split("-")[0]
-        deps_map[ref] = {_normalize_section_dep(dom, t.number, d) for d in s.depends_on}
+    # transitively, including whole-TODO `depends_on` edges via `_section_edges`)
+    # on its app's layout-map producer and cite `docs/design/layout-maps/<app>.md`
+    # on `**Design:**` once that map exists.
+    edges, _ = _section_edges(todos)
     for ref, (t, num, s) in sorted(surfaces.items()):
         if s.moved or s.lapsed:
             continue
@@ -6635,9 +6614,10 @@ def design_findings(todos: list[Todo]) -> list[tuple[str, str]]:
         app, map_producer, map_path = spec
         if ref == map_producer:
             continue
-        if not LAYOUT_SURFACE_RE.search(_section_layout_body(t, s)):
+        sec_body = "\n".join(found.get(ref, {}).get("lines", ()))
+        if not LAYOUT_SURFACE_RE.search(sec_body):
             continue
-        if not _section_reaches_dep(ref, map_producer, deps_map):
+        if not _section_reaches_dep(ref, map_producer, edges):
             out.append(("design-layout-map-missing",
                         f"{t.path}:{s.line}: §{num} builds or changes a {app} menu, tool rail/toolbar/tool strip, "
                         f"options bar, panel, or dialog but does not depend (directly or transitively) on "
@@ -13479,18 +13459,15 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             check("design: a domain outside the apps never gates a release", _dclasses(), [])
             (dtodo / "96-design").rename(dtodo / "02-design")
             dfile = dtodo / "02-design" / "TODO-01-design.md"
-            _dstamped_02 = (
-                _dstamped.replace("domain: 96-design", "domain: 02-design")
-                .replace("D96 T01", "D02 T01")
-                .replace("| 1 | §1 | Thing 1 | -- | [ ] |", "| 1 | §1 | Thing 1 | D01 T13 §3 | [ ] |")
-                .replace("| 3 | §3 | Thing 3 | -- | [ ] |", "| 3 | §3 | Thing 3 | D01 T13 §3 | [ ] |")
-            )
-            dfile.write_text(_dstamped_02, encoding="utf-8")
+            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
+                             .replace("D96 T01", "D02 T01"), encoding="utf-8")
             check("design: an open Stilus deviation beside a Stilus release stamped after it opened is FATAL",
                   _dclasses(), ["design-deviation-open-at-release"])
-            dfile.write_text(_dstamped_02.replace("2026-09-28", "2026-09-26"), encoding="utf-8")
+            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
+                             .replace("D96 T01", "D02 T01").replace("2026-09-28", "2026-09-26"), encoding="utf-8")
             check("design: a release stamped before the deviation opened does not trip it", _dclasses(), [])
-            dfile.write_text(_dstamped_02.replace("follow-up: D02 T01 §3", "follow-up: D02 T01 §2"),
+            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
+                             .replace("D96 T01", "D02 T01").replace("follow-up: D02 T01 §3", "follow-up: D02 T01 §2"),
                              encoding="utf-8")
             check("design: a deviation whose follow-up shipped is closed and silent", _dclasses(), [])
             check("design: the summary counts the closed deviation",
@@ -13511,10 +13488,19 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
         (lmroot / "docs" / "design" / "layout-maps" / "README.md").write_text("# Layout Maps\n", encoding="utf-8")
         _lm_base_design = "**Design:** docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both"
 
-        def _lm_doc(dom: str, tid: str, rows_md: list[str], body_md: list[str]) -> str:
+        def _lm_doc(
+            dom: str,
+            tid: str,
+            rows_md: list[str],
+            body_md: list[str],
+            depends_on: list[str] | None = None,
+        ) -> str:
+            dep_block = ""
+            if depends_on:
+                dep_block = f"depends_on: [{', '.join(depends_on)}]\n"
             return (
                 f"---\nschema_version: 1\nid: {tid}\ndomain: {dom}\nstatus: active\n"
-                "last_updated: 2026-12-01\n---\n\n# Fixture\n\n"
+                f"{dep_block}last_updated: 2026-12-01\n---\n\n# Fixture\n\n"
                 "## Implementation Order\n\n"
                 "| Step | Section | Deliverable | Depends on | Status |\n"
                 "| --- | --- | --- | --- | --- |\n"
@@ -13609,7 +13595,62 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                   len(f_missing), 6)
             for _n in range(1, 7):
                 check(f"layout-map: missing dep names §{_n}",
-                      any(f"§{_n} " in m for _, m in f_missing), True)
+                      any(f": §{_n} " in m for _, m in f_missing), True)
+
+            # 1b) Plural/hyphenated terms, fenced ## heading inside body, and shell-layout.md viewport exemption
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Options bars | -- | [ ] |",
+                        "| 2 | §2 | Options-bar host | -- | [ ] |",
+                        "| 3 | §3 | Tool rails | -- | [ ] |",
+                        "| 4 | §4 | Customizable toolbars | -- | [ ] |",
+                        "| 5 | §5 | Fenced heading before dialog | -- | [ ] |",
+                        "| 6 | §6 | Tiled viewport citing shell-layout.md only | -- | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Options Bars", "**Fidelity:** contextual options bars.", _lm_base_design),
+                        _lm_sec(2, "Options-Bar Host", "**Fidelity:** options-bar host chrome.", _lm_base_design),
+                        _lm_sec(3, "Tool Rails", "**Fidelity:** docked tool rails.", _lm_base_design),
+                        _lm_sec(4, "Customizable Toolbars", "**Fidelity:** customizable toolbars.", _lm_base_design),
+                        _lm_sec(
+                            5, "Fenced Heading",
+                            "**Fidelity:** geometry tool.",
+                            _lm_base_design,
+                            extra="```markdown\n## Example\n```\n- [ ] Build the Export dialog.",
+                        ),
+                        _lm_sec(
+                            6, "Tiled Viewport",
+                            "**Fidelity:** tiled canvas viewport.",
+                            "**Design:** docs/design/shell-layout.md -- states: all in spec -- themes: all four -- density: both",
+                        ),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            f_edge = _lm_findings()
+            check(
+                "layout-map: plural/hyphenated forms and fenced-heading dialog fire; shell-layout.md viewport stays exempt",
+                (
+                    len(f_edge),
+                    all(any(f": §{_n} " in m for _, m in f_edge) for _n in range(1, 6)),
+                    any(": §6 " in m for _, m in f_edge),
+                ),
+                (5, True, False),
+            )
+
+            # 1c) Whole-TODO frontmatter depends_on satisfies producer dependency via _section_edges
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    ["| 1 | §1 | Export dialog | -- | [ ] |"],
+                    [_lm_sec(1, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _lm_base_design)],
+                    depends_on=["core-layout-maps"],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: frontmatter depends_on satisfies producer dependency", _lm_findings(), [])
 
             # 2) Albumen 'tool strip' spelling without D01 T13 §5 fails, and with D01 T13 §5 passes
             alb_file = lmtodo / "04-albumen" / "TODO-01-albumen.md"
@@ -13673,7 +13714,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             gesso_map.write_text("# Gesso Layout Map\n", encoding="utf-8")
             f_after_map = _lm_findings()
             check("layout-map: creating stilus.md fails BOTH menu (§1) and dialog (§2) lacking citation",
-                  (len(f_after_map), any("§1 " in m for _, m in f_after_map), any("§2 " in m for _, m in f_after_map)),
+                  (len(f_after_map), any(": §1 " in m for _, m in f_after_map), any(": §2 " in m for _, m in f_after_map)),
                   (2, True, True))
 
             # Wrong-app map citation (gesso.md on Stilus) still fails
@@ -13694,7 +13735,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 encoding="utf-8",
             )
             check("layout-map: wrong-app citation (gesso.md on Stilus) fails naming §1",
-                  (len(_lm_findings()), any("§1 " in m and "stilus.md" in m for _, m in _lm_findings())),
+                  (len(_lm_findings()), any(": §1 " in m and "stilus.md" in m for _, m in _lm_findings())),
                   (1, True))
 
             # Citation present but dependency omitted still fails
@@ -13713,7 +13754,7 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 encoding="utf-8",
             )
             check("layout-map: citation without producer dep still fails naming §1",
-                  (len(_lm_findings()), any("§1 " in m and "D01 T13 §3" in m for _, m in _lm_findings())),
+                  (len(_lm_findings()), any(": §1 " in m and "D01 T13 §3" in m for _, m in _lm_findings())),
                   (1, True))
 
             # Both deps and both citations present -> clean!

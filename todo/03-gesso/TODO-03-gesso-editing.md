@@ -39,6 +39,7 @@ track: I3
 - -> XREF: D03 T14 §1 -- Gesso parity filters cites §2: the tile snapshots Fade blends against
 - -> XREF: D03 T17 §1 -- Gesso parity formats cites §1: the document tabs D03 T17 §1 and D03 T17 §12 open into
 - -> XREF: D03 T20 §1 -- Gesso parity workspace cites §1: document tabs D03 T20 §1 extends; §2: history, undo memory, and the tile snapshot mechanism D03 T20 §5 limits and reuses; §4: the tool system and keymap D03 T20 §2 and D03 T20 §3 customize
+- -> XREF: D01 T13 §4 -- the Gesso layout map that §1's New document dialog and its downstream menus, panels, and dialogs follow (`D01 T13 §7`)
 
 ## Outcome
 
@@ -56,7 +57,7 @@ track: I3
 
 | Order | Section | Deliverable                                          | Depends On                   | Status |
 | :---: | :-----: | ---------------------------------------------------- | ---------------------------- | :----: |
-|   1   |   §1    | Documents in tabs with dirty tracking                | D03 T01 §5, D03 T02 §2       |  [ ]   |
+|   1   |   §1    | Documents in tabs with dirty tracking                | D03 T01 §5, D03 T02 §2, D01 T13 §4 |  [ ]   |
 |   2   |   §2    | Every edit in the suite history                      | §1, D01 T02 §4               |  [ ]   |
 |   3   |   §3    | The layers panel                                     | §2, D03 T02 §4               |  [ ]   |
 |   4   |   §4    | The tool system: move, hand, and zoom                | §1                           |  [ ]   |
