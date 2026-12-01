@@ -17,17 +17,19 @@ When a single part combines driven UI Automation data with documentation fallbac
 
 When the captured reference version differs from the pinned parity baseline (for example Photoshop `28.0` captured against `photoshop-27.10.md`), every baseline inventory row that moved, was renamed, or was removed by Adobe carries a `Baseline note` value:
 
+- `same` (or `same-in-<ver>`): unchanged between the pinned parity baseline and the captured version.
 - `moved-in-<ver>`: still present in `<ver>` at a new path/order (recorded at its `<ver>` position with the baseline path noted).
-- `removed-in-<ver>`: removed by Adobe in `<ver>`; kept in Isotone if our parity catalog schedules it, or marked `omitted` only if Isotone explicitly declines it.
-- `added-in-<ver>`: new in `<ver>` with no baseline inventory id (`inventory_id: null`).
+- `renamed-in-<ver>`: label-only rename by the reference vendor between baseline and `<ver>` (recorded with the captured label and baseline `Inventory id`, noting the former baseline label in `Notes`).
+- `removed-in-<ver>`: removed by the reference vendor in `<ver>`; kept in Isotone if our parity catalog schedules it, or marked `omitted` citing the parity catalog decision when Isotone excludes it too.
+- `added-in-<ver>`: new in `<ver>` with no baseline inventory id (`Inventory id = null`).
 
-Example distinguishing a reference-version change from an Isotone omission:
+Example distinguishing a planned rename, a cloud omission, and a vendor-removed feature (verified against `docs/parity/gesso-parity.md`):
 
 | Ref order | Order | Ref path | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |
 | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 12 | 12 | `Filter > Neural Filters...` | `PS-B-0008` | `filter.ai_filters` | `AI Filters...` | `null` | `renamed` | `planned: D03 T19 §4` | `driven` | `same-in-28.0` | `glossary:neural-filters` |
-| 13 | `null` | `File > Share for Review...` | `PS-B-1390` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `excluded:cloud (Adobe Creative Cloud service)` |
-| `null` | 14 | `Filter > 3D > Generate Bump Map...` | `PS-B-0336` | `filter.bump_map` | `Generate Bump Map...` | `null` | `same` | `planned: D03 T14 §6` | `docs:https://helpx.adobe.com/photoshop/using/3d.html` | `removed-in-28.0` | Retained for 27.10 parity despite removal in 28.0 |
+| 12 | 12 | `Filter > Neural Filters...` | `PS-B-0008` | `filter.ai_filters` | `AI Filters...` | `null` | `renamed` | `planned: D03 T19 §7` | `driven` | `same-in-28.0` | `glossary:neural-filters` (`IP-2054`) |
+| 13 | `null` | `File > Share for Review...` | `PS-B-1390` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `excluded:cloud` (operator decision 2026-09-26, Adobe Creative Cloud service) |
+| `null` | `null` | `Filter > 3D > Generate Bump Map` | `PS-B-0336` | `null` | `null` | `null` | `omitted` | `n/a` | `docs:https://helpx.adobe.com/photoshop/using/3d.html` | `removed-in-25.x` | `excluded:removed` (`IP-2356`; removed with Photoshop 3D in 2024) |
 
 ## Status, availability, and field applicability
 
@@ -37,7 +39,7 @@ Layout maps separate **naming/placement (`Status`)** from **implementation state
   - `same`: our feature uses the reference program's label, place, and shortcut verbatim.
   - `renamed`: our feature sits in the reference place under a glossary-backed replacement label for an Adobe trademark or product name; `Notes` MUST cite `glossary:<id>` from [`glossary.md`](glossary.md).
   - `own`: an Isotone-only feature placed by the placement rule below; `Notes` MUST name `analog:<ref_path_or_id>`.
-  - `omitted`: a reference feature Isotone will not offer; `Notes` MUST cite the operator decision, exclusion class, or backlog entry (`B-NNN`).
+  - `omitted`: a reference feature Isotone will not offer; `Notes` MUST cite an operator decision, a parity catalog row (for example `IP-2356`, `NP-2264`), or a backlog entry (`B-NNN`), never a bare exclusion class alone.
 - **Availability** (one of three values):
   - `built`: implemented and active in the shipping app.
   - `planned: D<NN> T<NN> §<N>`: not built yet; rendered disabled in its mapped position with tooltip `Planned: D<NN> T<NN> §<N>` (planned panels appear disabled in the `Window` menu and keep their mapped dock slot).
@@ -45,12 +47,14 @@ Layout maps separate **naming/placement (`Status`)** from **implementation state
 
 ### Field applicability by Status
 
-| Status | `Ref order` | `Order` | `Inventory id` | `Our id` | `Our label` | `Availability` | Required in `Notes` |
+`Ref order` and `Order` apply to the six ordered parts (`Menus`, `Tools`, `Options bar`, `Panels`, `Dialogs`, `Shortcuts`); Part 6 (`Terminology`) is unordered and omits both columns.
+
+| Status | `Ref order` (ordered parts) | `Order` (ordered parts) | `Inventory id` | `Our id` | `Our label` | `Availability` | Required in `Notes` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `same` | required (`null` only for separators or `removed-in-<ver>` baseline rows) | required | inventory id or `null` | required | required (matches ref) | `built` or `planned: ...` | optional |
 | `renamed` | required (`null` only for `removed-in-<ver>` baseline rows) | required | inventory id or `null` | required | required (matches glossary) | `built` or `planned: ...` | `glossary:<id>` |
 | `own` | `null` | required | `null` | required | required | `built` or `planned: ...` | `analog:<nearest Adobe analog>` |
-| `omitted` | required (`null` only for `removed-in-<ver>` baseline rows) | `null` | inventory id or `null` | `null` | `null` | `n/a` | decision, exclusion, or `B-NNN` |
+| `omitted` | required (`null` only for `removed-in-<ver>` baseline rows) | `null` | inventory id or `null` | `null` | `null` | `n/a` | operator decision, parity catalog row, or `B-NNN` |
 
 ## Placement rule: Reference order versus Display order
 
@@ -82,24 +86,24 @@ For parts without visual separators:
 
 ## Scopes: Command IDs, Contexts, Shortcut Profiles, and Modifier Order
 
-- **Command / Feature ID (`Our id`) vs. Surface Appearance:** `Our id` identifies one feature globally (for example `edit.transform_scale`). A feature may appear in more than one part (for example in `Menus` and in a `Panels` footer button) by reusing the exact same `Our id` with a unique appearance key `(Context, Part, Location, Our id)` (where `Location` is `Ref path` in Menus, `Group` in Tools, `Tool id` in Options bar, `Panel` in Panels, `Dialog > Group` in Dialogs, or `Profile` in Shortcuts). Two *different* features may never share an `Our id`.
+- **Command / Feature ID (`Our id`) vs. Surface Appearance:** `Our id` identifies one feature globally (for example `edit.transform_scale`). A feature may appear in more than one part (for example in `Menus` and in a `Panels` footer button) by reusing the exact same `Our id` with a unique appearance key `(Context, Profile, Part, Location, Our id)` (where `Profile` is the app's default profile in Parts 1-5 and explicit in Part 7 `Shortcuts`; `Location` is `Ref path` in Menus, `Group` in Tools, `Tool id` in Options bar, `Panel` in Panels, `Dialog id > Group` in Dialogs, or `Shortcut` in Shortcuts). Two *different* features may never share an `Our id`.
 - **Contexts (mode-specific layouts):** Apps whose layout changes by mode (such as Albumen's `library`, `develop`, `map`, `book`, `slideshow`, `print`, and `web` modules) declare a `common` context plus one named context per mode. Each mode inherits every `common` appearance unless overridden by a mode row matching `(Part, Our id)` (or `(Part, Overrides, Our id)` in `Notes` as `overrides:<inherited Location>` when `common` hosts the same `Our id` at two locations in the same part). Single-mode apps (Stilus, Gesso) use the implicit `default` context.
-- **Shortcut Profiles and Tool-Group Cycling:** Alternative shortcut sets (such as Stilus's `illustrator` default profile and `coreldraw` alternative profile) declare a `Profile` column (`default` when a single profile exists). Within one effective `(Context, Profile)` (including inherited `common` rows), a shortcut key MUST NOT bind to two different commands EXCEPT across tools that belong to the **same tool `Group`** in `Tools`, where sharing one letter is how `Shift+<letter>` cycles through the flyout group (`docs/design/components/ToolRail/README.md`, for example Rectangular Marquee and Elliptical Marquee both binding `M` in Photoshop's Marquee group). Two tools in *different* tool groups, or a tool and a non-tool command, sharing a shortcut in one `(Context, Profile)` is a collision error.
+- **Shortcut Profiles and Tool-Group Cycling:** Parts 1 (`Menus`), 2 (`Tools`), 4 (`Panels`), and 5 (`Dialogs`) record the app's **default** shortcut profile (`default`, or `illustrator` for Stilus). Part 7 (`Shortcuts`) records both (a) non-menu/non-panel shortcuts in the default profile and (b) every **alternative profile** binding (`Profile = coreldraw`, etc.), reusing the exact same `Our id` to rebind a command in that profile without duplicating the Menus or Tools tables. Within one effective `(Context, Profile)` (including inherited `common` rows), a shortcut key MUST NOT bind to two different commands EXCEPT across tools that belong to the **same tool `Group`** in `Tools`, where sharing one letter is how `Shift+<letter>` cycles through the flyout group (`docs/design/components/ToolRail/README.md`, for example Rectangular Marquee and Elliptical Marquee both binding `M` in Photoshop's Marquee group). Two tools in *different* tool groups, or a tool and a non-tool command, sharing a shortcut in one `(Context, Profile)` is a collision error.
 - **Canonical modifier order:** Every shortcut uses Windows standard order: **`Ctrl`**, **`Shift`**, **`Alt`**, then the key, joined by `+` (for example `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Alt+I`, `Shift+V`, `F12`). This matches `docs/design/components/Menu/README.md` and `scripts/layout-map.py`.
 
-Worked two-context, tool-group, and multi-profile example:
+Worked two-context, tool-group, and multi-profile example (using the canonical parts: Parts 1-5 carry the default profile; Part 7 `Shortcuts` carries alternative-profile overrides):
 
 | Context | Profile | Part | Location | Our id | Our label | Shortcut | Valid? | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `common` | `default` | `Menus` | `File > Save` | `file.save` | `Save` | `Ctrl+S` | Valid | Inherited by both `library` and `develop` |
-| `library` | `default` | `Menus` | `View > Grid` | `view.grid` | `Grid` | `G` | Valid | Active in `library` only |
-| `develop` | `default` | `Tools` | `Masking` | `tool.graduated_filter` | `Linear Gradient` | `M` | Valid | Active in `develop` only |
-| `default` | `default` | `Tools` | `Marquee` | `tool.marquee_rect` | `Rectangular Marquee` | `M` | Valid | Same tool group `Marquee` (Shift+M cycles) |
-| `default` | `default` | `Tools` | `Marquee` | `tool.marquee_ellipse` | `Elliptical Marquee` | `M` | Valid | Same tool group `Marquee` (Shift+M cycles) |
-| `default` | `illustrator` | `Menus` | `Object > Transform > Transform Again` | `object.transform_again` | `Transform Again` | `Ctrl+D` | Valid | Stilus Illustrator profile (`AI-0229`) |
-| `default` | `coreldraw` | `Menus` | `Edit > Duplicate` | `edit.duplicate` | `Duplicate` | `Ctrl+D` | Valid | Same chord bound to a different command in CorelDRAW profile |
-| `default` | `coreldraw` | `Tools` | `Shapes` | `tool.rectangle` | `Rectangle` | `F6` | Valid | Distinct from Illustrator's `M` |
-| `develop` | `default` | `Tools` | `Crop` | `tool.crop` | `Crop` | `Ctrl+S` | **Conflict** | Collides with inherited `common` `file.save` in `(develop, default)` |
+| `common` | `default` (implicit) | `Menus` | `File > Save` | `file.save` | `Save` | `Ctrl+S` | Valid | Inherited by both `library` and `develop` |
+| `library` | `default` (implicit) | `Menus` | `View > Grid` | `view.grid` | `Grid` | `G` | Valid | Active in `library` only |
+| `develop` | `default` (implicit) | `Tools` | `Masking` | `tool.graduated_filter` | `Linear Gradient` | `M` | Valid | Active in `develop` only |
+| `default` | `default` (implicit) | `Tools` | `Marquee` | `tool.marquee_rect` | `Rectangular Marquee` | `M` | Valid | Same tool group `Marquee` (Shift+M cycles) |
+| `default` | `default` (implicit) | `Tools` | `Marquee` | `tool.marquee_ellipse` | `Elliptical Marquee` | `M` | Valid | Same tool group `Marquee` (Shift+M cycles) |
+| `default` | `illustrator` (default) | `Menus` | `Object > Transform > Transform Again` | `object.transform_again` | `Transform Again` | `Ctrl+D` | Valid | Default profile binding on the Menus row (`AI-0229`) |
+| `default` | `coreldraw` | `Shortcuts` | `Ctrl+D` | `edit.duplicate` | `Duplicate` | `Ctrl+D` | Valid | Alternative profile override in Part 7 `Shortcuts` |
+| `default` | `coreldraw` | `Shortcuts` | `F6` | `tool.rectangle` | `Rectangle` | `F6` | Valid | Alternative profile override in Part 7 `Shortcuts` (distinct from Illustrator's `M`) |
+| `develop` | `default` (implicit) | `Tools` | `Crop` | `tool.crop` | `Crop` | `Ctrl+S` | **Conflict** | Collides with inherited `common` `file.save` in `(develop, default)` |
 
 ## The seven required parts
 
@@ -137,23 +141,23 @@ Example row:
 
 ### 4. Panels
 
-Default workspace dock layout plus panel footer buttons and panel menu items. Columns: `Context | Panel | Dock side | Column | Tab group | Ref order | Order | Collapsed | Item kind | Inventory id | Our id | Our label | Status | Availability | Source | Baseline note | Notes` (`Item kind` is `panel`, `footer-button`, or `panel-menu`).
+Default workspace dock layout plus panel footer buttons and panel menu items. Columns: `Context | Panel | Dock side | Column | Tab group | Ref order | Order | Collapsed | Item kind | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes` (`Item kind` is `panel`, `footer-button`, or `panel-menu`; `Shortcut` records the panel toggle or menu-item binding such as `F7`, or `null` when none).
 
 Example row:
 
-| Context | Panel | Dock side | Column | Tab group | Ref order | Order | Collapsed | Item kind | Inventory id | Our id | Our label | Status | Availability | Source | Baseline note | Notes |
-| --- | --- | --- | :---: | :---: | :---: | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `default` | `Layers` | `right` | 1 | 2 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `same` | `built` | `driven` | `same` |  |
+| Context | Panel | Dock side | Column | Tab group | Ref order | Order | Collapsed | Item kind | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |
+| --- | --- | --- | :---: | :---: | :---: | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `default` | `Layers` | `right` | 1 | 2 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `F7` | `same` | `built` | `driven` | `same` |  |
 
 ### 5. Dialogs
 
-Every dialog and Preferences page in the reference inventory (zero exclusions). Columns: `Context | Dialog | Group | Ref order | Order | Control | Control kind | Inventory id | Our id | Our label | Default | Button order | Status | Availability | Source | Baseline note | Notes`.
+Every dialog and Preferences page in the reference inventory (zero exclusions). Columns: `Context | Dialog id | Dialog | Group | Ref order | Order | Tab order | Control | Control kind | Inventory id | Our id | Our label | Default | Shortcut | Button order | Status | Availability | Source | Baseline note | Notes` (`Tab order` records the keyboard traversal ordinal and equals `Order` when visual and keyboard order match; `Shortcut` records any mnemonic or control accelerator, or `null`).
 
 Example row:
 
-| Context | Dialog | Group | Ref order | Order | Control | Control kind | Inventory id | Our id | Our label | Default | Button order | Status | Availability | Source | Baseline note | Notes |
-| --- | --- | --- | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `default` | `New Document` | `Dimensions` | 1 | 1 | `Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Cancel, Create` | `same` | `planned: D02 T07 §14` | `driven` | `same` |  |
+| Context | Dialog id | Dialog | Group | Ref order | Order | Tab order | Control | Control kind | Inventory id | Our id | Our label | Default | Shortcut | Button order | Status | Availability | Source | Baseline note | Notes |
+| --- | --- | --- | --- | :---: | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `null` | `Cancel, Create` | `same` | `planned: D02 T07 §14` | `driven` | `same` |  |
 
 ### 6. Terminology
 

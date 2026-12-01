@@ -33,6 +33,7 @@ Every identified term has an explicit disposition below: `rename` (Isotone imple
 | `glossary:line-composer` | `Adobe Single-line Composer` / `Adobe Every-line Composer` | `Single-line Composer` / `Every-line Composer` | Gesso, Stilus, Folium | 2 / 2 / 0 | Adobe branded paragraph composition engine name |
 | `glossary:pdf-presets` | `Adobe PDF` / `Adobe PDF Presets` | `PDF` / `PDF Presets` | Stilus, Gesso, Folium | 2 / 8 / 0 | Adobe brand prefix on ISO standard PDF format |
 | `glossary:isotone-color-engine` | `Adobe ACE` | `Isotone Color Engine` | Gesso, Stilus, Albumen | 1 / 0 / 0 | Adobe Color Engine trademark |
+| `glossary:albumen-default` | `Adobe Default` / `Reset to Adobe Default` | `Albumen Default` / `Reset to Albumen Default` | Albumen | 0 / 0 / 3 | Adobe branded develop default wording (`LP-0586`, `LR-0688`, `LR-0689`, `LR-1517`) |
 | `glossary:pantone` | `Pantone` | `Spot Color Swatches` | Stilus, Gesso | 1 / 1 / 0 | Third-party registered trademark requiring commercial license |
 | `glossary:photoshop` | `Adobe Photoshop` / `Photoshop` (in menus/hand-off) | `Gesso` | Stilus, Gesso, Albumen | 3248 / 20 / 24 | Adobe application trademark (`Edit in Photoshop` -> `Edit in Gesso`) |
 | `glossary:illustrator` | `Adobe Illustrator` / `Illustrator` (in menus/hand-off) | `Stilus` | Stilus, Gesso | 3 / 1377 / 0 | Adobe application trademark (`Edit in Illustrator` -> `Edit in Stilus`) |
@@ -64,6 +65,7 @@ Every identified term has an explicit disposition below: `rename` (Isotone imple
 | `Adobe Bridge` | 8 / 3 / 1 | `omit-cloud-service` | Replaced by Albumen browse-without-importing (`D04 T05 §1`) |
 | `Adobe Express`, `Adobe Fresco`, `Adobe Capture`, `Adobe Portfolio`, `Adobe Substance` | 15 / 8 / 50 | `omit-cloud-service` | `excluded:cloud` -- separate Adobe mobile, web, and material cloud services |
 | `Adobe Dimension`, `Adobe After Effects`, `Adobe Premiere`, `Adobe Media Encoder` | 13 / 37 / 13 | `omit-cloud-service` | Separate external Adobe applications outside Isotone's local integrations |
+| `Adobe Graphics Server data` | 0 / 1 / 0 | `omit-cloud-service` | Excluded in Stilus SVG options (`NP-2264`, `docs/parity/stilus-parity.md:2488`); `stilus:` namespace carries editing data |
 
 ## Maintenance rule
 
