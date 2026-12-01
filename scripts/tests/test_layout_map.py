@@ -100,39 +100,47 @@ class LayoutMapIntegrationTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 1)
             self.assertIn("missing-part", proc.stdout)
 
-            # Enclosing PowerShell Invoke-PythonGate wrapper from check-all.ps1 propagates exit 1 -> FAIL
+            # Execute the ACTUAL production Invoke-Gate, Invoke-PythonGate, and final exit block
+            # sliced directly from scripts/check-all.ps1 (no hand-copied mock!).
             pwsh = shutil.which("pwsh")
             if pwsh is not None:
-                ps_cmd = (
-                    "$ErrorActionPreference = 'Stop'; "
-                    f"$RepoRoot = '{ROOT.as_posix()}'; "
-                    "$results = [System.Collections.Generic.List[object]]::new(); "
-                    "function Write-Step([string]$m) {}; "
-                    "function Invoke-Gate([string]$Name, [scriptblock]$Body) { "
-                    "  $status = 'PASS'; "
-                    "  try { $global:LASTEXITCODE = 0; & $Body; if ($LASTEXITCODE -ne 0) { $status = \"FAIL (exit $LASTEXITCODE)\" } } "
-                    "  catch { $status = \"FAIL ($($_.Exception.Message))\" } "
-                    "  $results.Add([pscustomobject]@{ Gate = $Name; Status = $status }) "
-                    "}; "
-                    f"$script:Python = '{sys.executable.replace(chr(92), '/')}'; "
-                    "function Invoke-PythonGate([string]$Name, [string]$Script, [string[]]$Arguments) { "
-                    "  $path = Join-Path $RepoRoot \"scripts/$Script\"; "
-                    "  $py = $script:Python; "
-                    "  Invoke-Gate $Name ({ & $py $path @Arguments }.GetNewClosure()) "
-                    "}; "
-                    f"Invoke-PythonGate 'layout-map' 'layout-map.py' @('--maps-dir', '{maps_dir.as_posix()}', '--repo-root', '{tmp.as_posix()}'); "
-                    "$results[0].Status; "
-                    "if ($results[0].Status -ne 'PASS') { exit 1 }"
+                ps_text = CHECK_ALL.read_text(encoding="utf-8")
+                m_funcs = re.search(
+                    r"(\$results\s*=.*?function Invoke-PythonGate\([^)]*\)\s*\{.*?\n\})",
+                    ps_text,
+                    flags=re.DOTALL,
+                )
+                m_exit = re.search(
+                    r"(\$results \| Format-Table -AutoSize.*exit 0)",
+                    ps_text,
+                    flags=re.DOTALL,
+                )
+                self.assertIsNotNone(m_funcs, "could not locate production Invoke-Gate / Invoke-PythonGate in check-all.ps1")
+                self.assertIsNotNone(m_exit, "could not locate production final exit block in check-all.ps1")
+                assert m_funcs is not None and m_exit is not None
+
+                harness = tmp / "run_prod_wrapper.ps1"
+                harness.write_text(
+                    "\n".join([
+                        "$ErrorActionPreference = 'Stop'",
+                        f". '{(ROOT / 'scripts' / '_common.ps1').as_posix()}'",
+                        m_funcs.group(1),
+                        f"$script:Python = '{sys.executable.replace(chr(92), '/')}'",
+                        f"Invoke-PythonGate 'layout-map' 'layout-map.py' @('--maps-dir', '{maps_dir.as_posix()}', '--repo-root', '{tmp.as_posix()}')",
+                        m_exit.group(1),
+                    ]),
+                    encoding="utf-8",
                 )
                 wproc = subprocess.run(
-                    [pwsh, "-NoProfile", "-Command", ps_cmd],
+                    [pwsh, "-NoProfile", "-File", str(harness)],
                     capture_output=True,
                     text=True,
                     check=False,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
-                self.assertEqual(wproc.returncode, 1, f"wrapper did not propagate failure: {wproc.stdout} {wproc.stderr}")
+                self.assertEqual(wproc.returncode, 1, f"production check-all.ps1 wrapper did not propagate failure: {wproc.stdout} {wproc.stderr}")
                 self.assertIn("FAIL (exit 1)", wproc.stdout)
+                self.assertIn("check-all: 1 gate(s) failed", wproc.stdout)
 
 
 if __name__ == "__main__":

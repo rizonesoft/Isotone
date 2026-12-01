@@ -432,7 +432,7 @@ def required_maps_from_todo13(todo_dir: Path) -> set[str]:
 
 
 def infer_expected_parts(kind: str, where: str) -> set[str]:
-    """Derive mandatory target part(s). Dialogs/Preferences -> Dialogs; panel-only commands -> Panels."""
+    """Derive mandatory target part(s). Dialogs/Preferences -> Dialogs; Control panel -> Options bar/Panels; panel-only -> Panels."""
     k = kind.strip().lower()
     w = where.strip().lower()
 
@@ -443,20 +443,24 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
     if k == "tool-option":
         return {"Options bar"}
     if k in ("panel", "panel-option"):
+        if "control panel" in w or "options bar" in w or "control bar" in w:
+            return {"Options bar", "Panels"}
         return {"Panels"}
 
-    # Panel-only commands (e.g. 'Pathfinder panel menu') belong in Panels, NOT main Menus
+    has_control_bar = "control panel" in w or "options bar" in w or "control bar" in w
     has_panel = "panel" in w or "properties" in w
     has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(re.search(r"\b(?:top-level|main)\s+menu\b", w)) or (
         "menu" in w and "panel menu" not in w and "context menu" not in w
     )
+    if has_control_bar and not has_main_menu:
+        return {"Options bar", "Panels"} if has_panel else {"Options bar"}
     if has_panel and not has_main_menu:
         return {"Panels"}
 
     parts: set[str] = set()
     if "toolbar" in w or "tool rail" in w:
         parts.add("Tools")
-    if "options bar" in w or "control bar" in w or "control panel" in w:
+    if has_control_bar:
         parts.add("Options bar")
     if has_panel:
         parts.add("Panels")
@@ -512,12 +516,15 @@ def normalize_label(text: str) -> str:
 
 def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: str = "", item_kind: str = "") -> bool:
     on = normalize_label(our_label)
+    rn = normalize_label(ref_val)
     if part == "Panels" and item_kind in ("footer-button", "panel-menu"):
         if inv_feature:
             fn = normalize_label(inv_feature)
-            return on == fn or fn.endswith(" " + on) or on in fn
-        return bool(on)
-    rn = normalize_label(ref_val)
+            # Child label must not merely repeat the parent panel name when the feature has its own child name
+            if on == rn and fn != on:
+                return False
+            return on == fn or fn.endswith(" " + on)
+        return bool(on) and on != rn
     if rn == on:
         return True
     if part == "Tools":
@@ -600,12 +607,15 @@ def validate_map(
                 add(i + 1, "malformed-table", "pipe row without valid separator header")
         i += 1
 
-    # Validate header fields & bind App -> Reference program -> Baseline inventory
+    # Validate header fields & bind filename <-> App <-> Reference program <-> Baseline inventory
     app_name = ""
     if "app" not in header:
         add(1, "missing-header", "missing required '- **App:**' header")
     else:
         app_name = strip_md(header["app"][1]).lower()
+        file_stem = map_path.stem.lower()
+        if file_stem in APP_REFERENCE_SPEC and app_name != file_stem:
+            add(header["app"][0], "app-filename-mismatch", f"map filename '{rel}' requires App '{file_stem}', got '{app_name}'")
 
     expected_ref_prog, expected_base_prefix = APP_REFERENCE_SPEC.get(app_name, ("", ""))
 
@@ -664,15 +674,18 @@ def validate_map(
                 add(src_line, "missing-source", f"driven capture source file not found (must be a regular file): {raw_p}")
             else:
                 has_valid_driven_capture = True
-                # Check if scoped to a specific part name immediately preceding 'driven:'
-                prefix_text = src_val[: dm.start()].lower()
-                matched_part = False
-                for p_short in PART_SHORT.values():
-                    if re.search(rf"\b{re.escape(p_short.lower())}\s*[:(]?\s*$", prefix_text):
-                        driven_parts_declared.add(p_short)
-                        matched_part = True
-                if not matched_part:
+                # Inspect the segment immediately preceding 'driven:' (after any ';' or ',')
+                seg_before = re.split(r"[;,]", src_val[: dm.start()])[-1].strip().lower()
+                if not seg_before or re.fullmatch(r"(?:all|default)\s*:?", seg_before):
                     driven_parts_declared.update(PART_SHORT.values())
+                else:
+                    matched_part = False
+                    for p_short in PART_SHORT.values():
+                        if re.fullmatch(rf"{re.escape(p_short.lower())}\s*[:(]?", seg_before):
+                            driven_parts_declared.add(p_short)
+                            matched_part = True
+                    if not matched_part:
+                        add(src_line, "bad-source", f"unrecognized part scope '{seg_before}' before 'driven:' in Part sources")
         if not re.search(r"(?:driven:|docs:\s*https?://)", src_val):
             add(src_line, "bad-source", "Part sources must name 'driven: <path>' or 'docs: <https://...>'")
 
@@ -821,12 +834,12 @@ def validate_map(
                     if rem_t is None:
                         add(row.line, "stale-baseline-note", f"removed-in version '{bn_ver}' is not a valid version")
                     elif cap_ver_tuple is not None and base_ver_tuple is not None:
-                        low = min(base_ver_tuple[0], cap_ver_tuple[0])
-                        high = max(base_ver_tuple[0], cap_ver_tuple[0])
-                        if rem_t[0] < low - 5 or rem_t[0] > high:
-                            add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} is outside plausible range for baseline {baseline_ver} / capture {captured_ver}")
+                        low_t = (min(base_ver_tuple[0], cap_ver_tuple[0]) - 3, 0)
+                        high_t = max(base_ver_tuple, cap_ver_tuple)
+                        if rem_t < low_t or rem_t > high_t:
+                            add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} is outside valid version range [{low_t[0]}.0 .. {'.'.join(str(x) for x in high_t)}]")
                 if bn_kind in ("moved", "renamed"):
-                    if not re.search(r"(?:was:|from:|formerly\b|baseline:)", notes, re.IGNORECASE):
+                    if not re.search(r"(?:was:|from:|formerly\s+|baseline:)\s*[A-Za-z0-9`][^,;)]+", notes, re.IGNORECASE):
                         add(row.line, "missing-reconciliation-note", f"{baseline_note} row must record former baseline path or label in Notes (for example 'was: <old>')")
 
         # Field applicability by Status
@@ -887,14 +900,24 @@ def validate_map(
             if is_empty_or_null(our_label):
                 add(row.line, "missing-our-label", f"{status} row requires {label_col}")
 
-            # Enforce Glossary Section 3 (omitted cloud/ecosystem terms cannot be built/planned)
+            # Enforce Glossary Section 3 (omitted cloud/ecosystem terms cannot be built/planned),
+            # EXCEPT when Status == 'renamed' cites an expressly approved Section 1 glossary entry
+            # matching this reference term (e.g. Creative Cloud Libraries -> glossary:cc-libraries).
             ref_norm_check = normalize_label(ref_val)
             lbl_norm_check = normalize_label(our_label)
-            for om_term in glossary.omitted_terms:
-                omt = om_term.lower()
-                if len(omt) >= 4 and (re.search(rf"\b{re.escape(omt)}\b", ref_norm_check) or re.search(rf"\b{re.escape(omt)}\b", lbl_norm_check)):
-                    add(row.line, "glossary-omitted-term", f"term '{om_term}' is omitted in glossary.md Section 3 and cannot have Status '{status}'")
-                    break
+            approved_section1_rename = False
+            if status == "renamed":
+                gm_chk = GLOSSARY_REF_RE.findall(notes)
+                if gm_chk and gm_chk[0] in glossary.renamed:
+                    ent_chk = glossary.renamed[gm_chk[0]]
+                    if any(t.lower() == ref_norm_check or t.lower() in ref_norm_check for t in ent_chk.ref_terms):
+                        approved_section1_rename = True
+            if not approved_section1_rename:
+                for om_term in glossary.omitted_terms:
+                    omt = om_term.lower()
+                    if len(omt) >= 4 and (re.search(rf"\b{re.escape(omt)}\b", ref_norm_check) or re.search(rf"\b{re.escape(omt)}\b", lbl_norm_check)):
+                        add(row.line, "glossary-omitted-term", f"term '{om_term}' is omitted in glossary.md Section 3 and cannot have Status '{status}'")
+                        break
 
         # Glossary & exact paired replacement / same-label checks
         if status == "renamed":
@@ -911,14 +934,19 @@ def validate_map(
                         add(row.line, "glossary-app-mismatch", f"glossary:{gid} does not apply to app '{app_name}'")
                     ref_norm = normalize_label(ref_val)
                     iso_norm = normalize_label(our_label)
-                    matched_indices = [
-                        idx for idx, t in enumerate(entry.ref_terms)
-                        if t.lower() == ref_norm or t.lower() in ref_norm
-                    ]
+                    exact_indices = [idx for idx, t in enumerate(entry.ref_terms) if t.lower() == ref_norm]
+                    if exact_indices:
+                        matched_indices = exact_indices
+                    else:
+                        sub_indices = [idx for idx, t in enumerate(entry.ref_terms) if t.lower() in ref_norm]
+                        if sub_indices:
+                            max_len = max(len(entry.ref_terms[idx]) for idx in sub_indices)
+                            matched_indices = [idx for idx in sub_indices if len(entry.ref_terms[idx]) == max_len]
+                        else:
+                            matched_indices = []
                     if not matched_indices:
                         add(row.line, "glossary-ref-mismatch", f"glossary:{gid} reference terms {entry.ref_terms} do not match '{ref_val}'")
                     else:
-                        # When ref_terms and isotone_terms have 1:1 positional pairing, enforce the exact pair!
                         if len(entry.ref_terms) == len(entry.isotone_terms) and len(entry.ref_terms) > 1:
                             allowed = [normalize_label(entry.isotone_terms[idx]) for idx in matched_indices]
                         else:
@@ -1382,6 +1410,8 @@ BASE_GLOSSARY = """# Test Glossary
 | --- | --- | --- | --- | :---: | --- |
 | `glossary:image-trace` | `Image Trace` | `Vector Trace` | Stilus | 0 / 25 / 0 | Adobe trademark |
 | `glossary:generative-fill` | `Generative Fill` / `Generative Expand` / `Generative Recolor` | `AI Fill` / `AI Expand` / `AI Recolor` | Gesso, Stilus | 98 / 64 / 14 | Adobe Firefly |
+| `glossary:camera-raw` | `Camera Raw` / `Camera Raw Filter` | `RAW Develop` / `Develop Filter` | Gesso, Stilus | 163 / 0 / 6 | Adobe product name |
+| `glossary:cc-libraries` | `Creative Cloud Libraries` / `CC Libraries` | `Brand Kit & Asset Library` | Stilus, Gesso | 27 / 54 / 0 | Adobe CC service |
 | `glossary:neural-filters` | `Neural Filters` | `AI Filters` | Gesso | 54 / 0 / 0 | Adobe trademark |
 
 ## 2. Kept verbatim (`Status: same`)
@@ -1580,12 +1610,28 @@ def run_self_test() -> int:
         )
         check_case("valid-map-exact-counts", rc == 0 and not errs and sums == [expected_sum], f"rc={rc} errs={errs} sums={sums}")
 
-        # 3. Wrong reference program & unsupported driven source
+        # 3. Wrong reference program, wrong baseline, filename/App mismatch, unrecognized capture scope, unsupported driven source
         rc, errs, _ = run_on(build_valid_map("capture.json", ref_prog="Photoshop"))
         check_case("app-reference-mismatch", rc == 1 and any("app-reference-mismatch" in e for e in errs), f"errs={errs}")
 
+        (inv_dir / "photoshop-27.10.md").write_text(BASE_INVENTORY, encoding="utf-8")
+        rc, errs, _ = run_on(build_valid_map("capture.json", baseline_name="photoshop-27.10.md"))
+        check_case("app-baseline-mismatch", rc == 1 and any("app-baseline-mismatch" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("- **App:** Stilus", "- **App:** Gesso"))
+        check_case("app-filename-mismatch", rc == 1 and any("app-filename-mismatch" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(build_valid_map("capture.json", part_sources_override="BogusScope: driven: capture.json"))
+        check_case("unrecognized-capture-scope-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
         rc, errs, _ = run_on(build_valid_map("capture.json", part_sources_override="docs: https://example.com/menus"))
         check_case("unsupported-driven-source", rc == 1 and any("unsupported-driven-source" in e for e in errs), f"errs={errs}")
+
+        # 3b. Panel child repeating parent panel name must fail; Control panel allows Options bar
+        rc, errs, _ = run_on(valid_txt.replace("| `panel.magic_wand.tol` | `Tolerance` |", "| `panel.magic_wand.tol` | `Magic Wand` |"))
+        check_case("panel-child-parent-label-fails", rc == 1 and any("same-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        check_case("control-panel-allows-options-bar", "Options bar" in infer_expected_parts("command", "Control panel"), f"got={infer_expected_parts('command', 'Control panel')}")
 
         # 4. Panel-only command AI-0202 placed ONLY in Menus must fail mandatory Panels coverage
         pfinder_in_menu = "\n".join(l for l in valid_txt.splitlines() if "`AI-0202`" not in l).replace("`AI-0960`", "`AI-0202`")
@@ -1597,10 +1643,14 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(alias_clash)
         check_case("aliased-shortcut-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
 
-        # 6. Stale removed-in-9.9 & moved-in without former path
+        # 6. Stale removed-in-9.9, future removed-in-30.9, moved-in without former path, bare 'was:' note
         stale_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-9.9` |")
         rc, errs, _ = run_on(stale_rem)
         check_case("stale-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        future_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-30.9` |")
+        rc, errs, _ = run_on(future_rem)
+        check_case("future-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
 
         moved_no_note = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
             "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same-in-31.0` |  |",
@@ -1609,7 +1659,11 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(moved_no_note)
         check_case("moved-without-former-note-fails", rc == 1 and any("missing-reconciliation-note" in e for e in errs), f"errs={errs}")
 
-        # 7. Glossary Section 3 omitted term marked built, and paired replacement mismatch (Generative Fill -> AI Recolor)
+        bare_was = moved_no_note.replace("| `moved-in-31.0` |  |", "| `moved-in-31.0` | `was:` |")
+        rc, errs, _ = run_on(bare_was)
+        check_case("bare-was-note-fails", rc == 1 and any("missing-reconciliation-note" in e for e in errs), f"errs={errs}")
+
+        # 7. Glossary Section 3 omitted term marked built, approved CC Libraries rename passes, paired & overlapping replacement mismatches fail
         omitted_built = valid_txt.replace(
             "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` |",
             "| `default` | 1 | 1 | `File > Creative Cloud` | `AI-0960` | `file.cc` | `Creative Cloud` |",
@@ -1617,12 +1671,26 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(omitted_built)
         check_case("glossary-omitted-term-fails", rc == 1 and any("glossary-omitted-term" in e for e in errs), f"errs={errs}")
 
+        cc_lib_ok = valid_txt.replace(
+            "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+            "| `Object > Creative Cloud Libraries` | `AI-0962` | `object.brand_kit` | `Brand Kit & Asset Library` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:cc-libraries` |",
+        )
+        rc, errs, _ = run_on(cc_lib_ok)
+        check_case("glossary-approved-cc-libraries-rename-ok", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
         wrong_pair = valid_txt.replace(
             "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
             "| `Object > Generative Fill` | `AI-0962` | `object.ai_fill` | `AI Recolor` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:generative-fill` |",
         )
         rc, errs, _ = run_on(wrong_pair)
         check_case("glossary-paired-replacement-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        overlap_pair = valid_txt.replace(
+            "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+            "| `Object > Camera Raw Filter` | `AI-0962` | `object.dev_filter` | `RAW Develop` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:camera-raw` |",
+        )
+        rc, errs, _ = run_on(overlap_pair)
+        check_case("glossary-overlapping-pair-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
 
         # 8. Unreadable non-UTF-8 map reported individually while readable map still validates
         for old in maps_dir.glob("*.md"):
