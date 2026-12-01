@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -702,28 +703,41 @@ def validate_map(
                     continue
                 cap_prog = str(cap_obj.get("program", "")).lower()
                 cap_json_ver = str(cap_obj.get("version", ""))
-                has_payload = any(bool(cap_obj.get(k)) for k in ("parts", "menus", "tools", "panels", "dialogs"))
+                part_lookup = {p.lower(): p for p in PART_SHORT.values()}
+                captured_parts: set[str] = set()
+                parts_obj = cap_obj.get("parts")
+                if isinstance(parts_obj, dict):
+                    for pk, pv in parts_obj.items():
+                        if pv and str(pk).strip().lower() in part_lookup:
+                            captured_parts.add(part_lookup[str(pk).strip().lower()])
+                for tk, tv in cap_obj.items():
+                    if tv and str(tk).strip().lower() in part_lookup:
+                        captured_parts.add(part_lookup[str(tk).strip().lower()])
                 if expected_ref_prog and expected_ref_prog not in cap_prog:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' program '{cap_obj.get('program')}' does not match '{expected_ref_prog}'")
                     continue
                 if captured_ver and cap_json_ver != captured_ver:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' version '{cap_json_ver}' does not match captured version '{captured_ver}'")
                     continue
-                if not has_payload:
-                    add(src_line, "bad-source", f"driven capture '{raw_p}' has no capture payload ('parts'/'menus'/'tools'/'panels'/'dialogs')")
+                if not captured_parts:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' has no non-empty captured parts matching the 7 layout-map parts")
                     continue
 
                 has_valid_driven_capture = True
                 # Inspect the segment immediately preceding 'driven:' (after any ';' or ',')
                 seg_before = re.split(r"[;,]", src_val[: dm.start()])[-1].strip().lower()
                 if not seg_before or re.fullmatch(r"(?:all|default)\s*:?", seg_before):
-                    driven_parts_declared.update(PART_SHORT.values())
+                    # Credit ONLY parts actually captured in the JSON, never uncaptured parts.
+                    driven_parts_declared.update(captured_parts)
                 else:
                     matched_part = False
                     for p_short in PART_SHORT.values():
                         if re.fullmatch(rf"{re.escape(p_short.lower())}\s*[:(]?", seg_before):
-                            driven_parts_declared.add(p_short)
                             matched_part = True
+                            if p_short in captured_parts:
+                                driven_parts_declared.add(p_short)
+                            else:
+                                add(src_line, "bad-source", f"driven capture '{raw_p}' does not contain captured data for declared part '{p_short}'")
                     if not matched_part:
                         add(src_line, "bad-source", f"unrecognized part scope '{seg_before}' before 'driven:' in Part sources")
         if not re.search(r"(?:driven:|docs:\s*https?://)", src_val):
@@ -1293,7 +1307,10 @@ def validate_map(
                             else:
                                 overridden_common[mode].add((part, target_loc, our_id))
                     else:
-                        overridden_common[mode].add((part, common_locs[0][0], our_id))
+                        if ov_m and ov_m.group(1).strip() != common_locs[0][0]:
+                            add(mrow.line, "unknown-override-location", f"overrides:{ov_m.group(1).strip()} does not match any common appearance of '{our_id}' in {part}")
+                        else:
+                            overridden_common[mode].add((part, common_locs[0][0], our_id))
 
     all_profiles = sorted({b[2] for b in raw_bindings} | {default_profile})
     for mode in concrete_contexts:
@@ -1618,13 +1635,22 @@ def run_self_test() -> int:
 
         cap_dir = tmp / "sources"
         cap_dir.mkdir(exist_ok=True)
+        full_capture_parts = {
+            "Menus": ["File > New"],
+            "Tools": ["Selection tool"],
+            "Options bar": ["X coordinate"],
+            "Panels": ["Layers"],
+            "Dialogs": ["New Document"],
+            "Terminology": ["Image Trace"],
+            "Shortcuts": ["Space"],
+        }
         for ver_tag in ("30.8", "31.0", "32.1"):
             (cap_dir / f"illustrator-{ver_tag}.json").write_text(
-                json.dumps({"program": "Illustrator", "version": ver_tag, "parts": {"Menus": ["File > New"]}}),
+                json.dumps({"program": "Illustrator", "version": ver_tag, "parts": full_capture_parts}),
                 encoding="utf-8",
             )
         (cap_dir / "illustrator-30.8.2.json").write_text(
-            json.dumps({"program": "Illustrator", "version": "30.8.2", "parts": {"Menus": ["File > New"]}}),
+            json.dumps({"program": "Illustrator", "version": "30.8.2", "parts": full_capture_parts}),
             encoding="utf-8",
         )
         (tmp / "README.md").write_text("# Not a capture\n", encoding="utf-8")
@@ -1636,6 +1662,14 @@ def run_self_test() -> int:
         todo13_path = todo_dir / "01-core" / "TODO-13-isotone-layout-maps.md"
         todo13_path.write_text(BASE_TODO13, encoding="utf-8")
 
+        observed_rules: set[str] = set()
+
+        def record_rules(errs_list: list[str]) -> None:
+            for e_msg in errs_list:
+                m_rule = re.match(r"^.+?:\d+:\s*([a-z0-9-]+):", e_msg)
+                if m_rule:
+                    observed_rules.add(m_rule.group(1))
+
         def run_on(map_text: str | None, *, todo13_text: str = BASE_TODO13, inv_text: str = BASE_INVENTORY) -> tuple[int, list[str], list[str]]:
             for old in maps_dir.glob("*.md"):
                 if old.name != "glossary.md":
@@ -1644,7 +1678,7 @@ def run_self_test() -> int:
             todo13_path.write_text(todo13_text, encoding="utf-8")
             if map_text is not None:
                 (maps_dir / "stilus.md").write_text(map_text, encoding="utf-8")
-            return run_check(
+            rc_v, errs_v, sums_v = run_check(
                 maps_dir=maps_dir,
                 inventory_dir=inv_dir,
                 glossary_path=glossary_path,
@@ -1652,6 +1686,8 @@ def run_self_test() -> int:
                 todo_dir=todo_dir,
                 repo_root=tmp,
             )
+            record_rules(errs_v)
+            return rc_v, errs_v, sums_v
 
         valid_txt = build_valid_map("sources/illustrator-30.8.json")
 
@@ -1692,8 +1728,20 @@ def run_self_test() -> int:
         (cap_dir / "illustrator-30.8.json").write_text('{"n": ' + ("9" * 10000) + "}", encoding="utf-8")
         rc, errs, _ = run_on(valid_txt)
         check_case("huge-int-capture-json-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        # Menu-only capture linked unscoped must NOT credit Tools/Dialogs as driven!
         (cap_dir / "illustrator-30.8.json").write_text(
             json.dumps({"program": "Illustrator", "version": "30.8", "parts": {"Menus": ["File > New"]}}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case("partial-capture-json-unscoped-fails", rc == 1 and any("unsupported-driven-source" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="Tools: driven: sources/illustrator-30.8.json"))
+        check_case("scoped-capture-missing-part-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": full_capture_parts}),
             encoding="utf-8",
         )
 
@@ -1840,6 +1888,7 @@ def run_self_test() -> int:
             maps_dir=maps_dir, inventory_dir=inv_dir, glossary_path=glossary_path,
             backlog_path=backlog_path, todo_dir=todo_dir, repo_root=tmp,
         )
+        record_rules(errs)
         check_case(
             "unreadable-map-continues",
             rc == 1 and any("unreadable-map" in e and "aaa-bad.md" in e for e in errs) and any("stilus.md" in s and "inventory 14/14" in s for s in sums),
@@ -2071,6 +2120,153 @@ def run_self_test() -> int:
         (maps_dir / "stilus.md").write_text(valid_txt, encoding="utf-8")
         p_restored = subprocess.run(cli_base, capture_output=True, text=True, check=False)
         check_case("cli-restored-passes", p_restored.returncode == 0 and p_restored.stdout.strip() == expected_sum, p_restored.stdout + p_restored.stderr)
+
+        # 20. Remaining per-rule decisive negative fixtures (complete 100% rule-code coverage)
+        rc, errs, _ = run_on(valid_txt.replace("- **App:** Stilus\n", ""))
+        check_case("missing-header-fails", rc == 1 and any("missing-header" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("illustrator-30.8.md", "illustrator-30.8.txt"))
+        check_case("bad-baseline-fails", rc == 1 and any("bad-baseline" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("illustrator-30.8.md", "illustrator-99.9.md"))
+        check_case("missing-baseline-fails", rc == 1 and any("missing-baseline" in e for e in errs), f"errs={errs}")
+
+        # Swap Part 1 and Part 2 headings for part-order
+        p1_idx = valid_txt.index("## 1. Menus")
+        p2_idx = valid_txt.index("## 2. Tools")
+        p3_idx = valid_txt.index("## 3. Options bar")
+        swapped_parts = valid_txt[:p1_idx] + valid_txt[p2_idx:p3_idx] + valid_txt[p1_idx:p2_idx] + valid_txt[p3_idx:]
+        rc, errs, _ = run_on(swapped_parts)
+        check_case("part-order-fails", rc == 1 and any("part-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| Context | Ref order | Order |", "| Context | Ref order | Extra |"))
+        check_case("missing-columns-fails", rc == 1 and any("missing-columns" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `driven` | `same` |", "| `driven` | `bogus-note` |", 1))
+        check_case("bad-baseline-note-fails", rc == 1 and any("bad-baseline-note" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 1 | 1 | `File > New` |", "| `default` | `null` | 1 | `File > New` |"))
+        check_case("missing-ref-order-fails", rc == 1 and any("missing-ref-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `null` | 4 | `null` |", "| `default` | 9 | 4 | `null` |"))
+        check_case("invalid-ref-order-fails", rc == 1 and any("invalid-ref-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 1 | 1 | `File > New` |", "| `default` | `abc` | 1 | `File > New` |"))
+        check_case("bad-ref-order-fails", rc == 1 and any("bad-ref-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 1 | 1 | `File > New` |", "| `default` | 1 | `null` | `File > New` |"))
+        check_case("missing-order-fails", rc == 1 and any("missing-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 3 | `null` | `File > Share for Review` |", "| `default` | 3 | 5 | `File > Share for Review` |"))
+        check_case("invalid-order-fails", rc == 1 and any("invalid-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `null` | 4 | `null` | `null` | `file.export_webp` |", "| `default` | `null` | 4 | `null` | `AI-0960` | `file.export_webp` |"))
+        check_case("invalid-inventory-id-fails", rc == 1 and any("invalid-inventory-id" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `AI-0960` | `file.new` | `New` |", "| `AI-0960` | `null` | `New` |"))
+        check_case("missing-our-id-fails", rc == 1 and any("missing-our-id" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `AI-0963` | `null` | `null` |", "| `AI-0963` | `file.share` | `null` |"))
+        check_case("invalid-our-id-fails", rc == 1 and any("invalid-our-id" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `AI-0960` | `file.new` | `New` |", "| `AI-0960` | `file.new` | `null` |"))
+        check_case("missing-our-label-fails", rc == 1 and any("missing-our-label" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `AI-0963` | `null` | `null` |", "| `AI-0963` | `null` | `Share` |"))
+        check_case("invalid-our-label-fails", rc == 1 and any("invalid-our-label" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `glossary:image-trace` |", "| `glossary:no-such-slug` |"))
+        check_case("unknown-glossary-ref-fails", rc == 1 and any("unknown-glossary-ref" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace(
+            "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `null` | 3 | `---` | `null` | `sep.file_own` | `---` | `null` | `own` | `built` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | `null` | 4 | `null` | `null` | `file.export_webp` | `Export WebP` | `null` | `own` | `planned: D01 T13 §3` | `driven` | `same` | `analog:File > Save` |",
+            "| `default` | `null` | 1 | `---` | `null` | `sep.file_own` | `---` | `null` | `own` | `built` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | `null` | 2 | `null` | `null` | `file.export_webp` | `Export WebP` | `null` | `own` | `planned: D01 T13 §3` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | 1 | 3 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | 2 | 4 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |",
+        ))
+        check_case("own-placement-order-fails", rc == 1 and any("own-placement-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Selection tool` | `yes` |", "| `Selection tool` | `maybe` |"))
+        check_case("bad-tool-default-fails", rc == 1 and any("bad-tool-default" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `V` | `no` |", "| `V` | `sometimes` |"))
+        check_case("bad-shift-cycle-fails", rc == 1 and any("bad-shift-cycle" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Layers` | `right` |", "| `Layers` | `middle` |"))
+        check_case("bad-dock-side-fails", rc == 1 and any("bad-dock-side" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| 1 | 1 | `no` | `panel` |", "| 1 | 1 | `maybe` | `panel` |", 1))
+        check_case("bad-collapsed-fails", rc == 1 and any("bad-collapsed" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `no` | `panel` | `AI-0822` |", "| `no` | `widget` | `AI-0822` |"))
+        check_case("bad-panel-item-kind-fails", rc == 1 and any("bad-panel-item-kind" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` |", "| `default` | `NoSuchPanel` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` |"))
+        check_case("unknown-panel-fails", rc == 1 and any("unknown-panel" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `dlg.new_document` | `New Document` |", "| `default` | `null` | `New Document` |"))
+        check_case("missing-dialog-id-fails", rc == 1 and any("missing-dialog-id" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Dimensions` | 1 | 1 | 1 |", "| `Dimensions` | 1 | 1 | `abc` |"))
+        check_case("bad-tab-order-fails", rc == 1 and any("bad-tab-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Cancel, Create` |", "| `null` |"))
+        check_case("missing-button-order-fails", rc == 1 and any("missing-button-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace(
+            "### Isotone-only terms\n\n| Ref term | Inventory id | Our id | Isotone term | Status | Availability | Notes |\n| --- | --- | --- | --- | --- | --- | --- |\n| `null` | `null` | `term.iso_grid` | `Isotone Grid` | `own` | `built` | Closest concept: document grid |",
+            "### Extra terms\n\n| Ref term | Inventory id | Our id | Isotone term | Status | Availability | Notes |\n| --- | --- | --- | --- | --- | --- | --- |\n| `null` | `null` | `term.iso_grid` | `Isotone Grid` | `own` | `built` | Closest concept: document grid |",
+        ))
+        check_case("own-terminology-table-fails", rc == 1 and any("own-terminology-table" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `null` | `null` | `term.iso_grid` |", "| `Grid` | `null` | `term.iso_grid` |"))
+        check_case("own-terminology-ref-fails", rc == 1 and any("own-terminology-ref" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| Closest concept: document grid |", "|  |"))
+        check_case("own-terminology-notes-fails", rc == 1 and any("own-terminology-notes" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `illustrator` | `global` |", "| `default` | `illustrator` | `panel:Layers` |"))
+        check_case("bad-scope-fails", rc == 1 and any("bad-scope" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `dialog:dlg.new_document` |", "| `dialog:dlg.nonexistent` |"))
+        check_case("unknown-dialog-scope-fails", rc == 1 and any("unknown-dialog-scope" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace(
+            "| `default` | `illustrator` | `global` | 1 | 1 | `Space` | `AI-0898` | `view.temp_pan` | `Hand tool` | `same` | `built` | `driven` | `same` | Hold to pan |",
+            "| `default` | `illustrator` | `global` | `null` | 1 | `F9` | `null` | `file.export_webp` | `Export WebP` | `own` | `planned: D01 T13 §3` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | `illustrator` | `global` | 1 | 2 | `Space` | `AI-0898` | `view.temp_pan` | `Hand tool` | `same` | `built` | `driven` | `same` | Hold to pan |",
+        ))
+        check_case("own-shortcut-order-fails", rc == 1 and any("own-shortcut-order" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace(
+            "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |",
+            "| `common` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |",
+        ).replace(
+            "| `default` | 1 | 1 | `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+            "| `default` | 1 | 1 | `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |\n"
+            "| `default` | 2 | 2 | `Object > New` | `AI-0960` | `file.new` | `New` | `Ctrl+Alt+N` | `same` | `built` | `driven` | `same` | `overrides:NoSuchMenu` |",
+        ))
+        check_case("unknown-override-location-fails", rc == 1 and any("unknown-override-location" in e for e in errs), f"errs={errs}")
+
+        # 21. Mechanical class invariant: EVERY rule code emitted anywhere in scripts/layout-map.py must be triggered by a failing fixture above!
+        src_tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        all_emitted_rules: set[str] = set()
+        for node in ast.walk(src_tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "add" and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                    all_emitted_rules.add(node.args[1].value)
+                elif node.func.id == "fmt_err" and len(node.args) >= 3 and isinstance(node.args[2], ast.Constant) and isinstance(node.args[2].value, str):
+                    all_emitted_rules.add(node.args[2].value)
+        uncovered_rules = sorted(all_emitted_rules - observed_rules)
+        check_case(
+            "every-rule-has-failing-fixture",
+            not uncovered_rules and len(all_emitted_rules) >= 80,
+            f"uncovered={uncovered_rules} total={len(all_emitted_rules)} observed={len(observed_rules)}",
+        )
 
     print(f"layout-map --self-test: {passed} passed, {failed} failed")
     return 0 if failed == 0 else 1
