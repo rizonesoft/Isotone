@@ -444,7 +444,7 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
         return {"Tools"}
     if k == "tool-option":
         return {"Options bar"}
-    if k in ("panel", "panel-option"):
+    if k in ("panel", "panel-option", "panel-menu"):
         if "control panel" in w or "options bar" in w or "control bar" in w:
             return {"Options bar", "Panels"}
         return {"Panels"}
@@ -528,6 +528,43 @@ def strip_panel_prefix(panel_name: str, feature: str) -> str:
     if ft.lower().startswith(f"{pn.lower()} "):
         return ft[len(pn) + 1 :].strip()
     return ft
+
+
+def extract_baseline_panel_names(where: str) -> set[str]:
+    """Extract normalized complete parent panel name(s) from an inventory Where string."""
+    out: set[str] = set()
+    raw = strip_md(where).strip()
+    if not raw:
+        return out
+    for alt in re.split(r"\s*;\s*|\s+/\s+", raw):
+        alt = alt.strip()
+        if not alt:
+            continue
+        crumbs = [c.strip() for c in alt.split(">") if c.strip()]
+        if not crumbs:
+            continue
+        chosen = ""
+        # Prefer the first breadcrumb explicitly naming a panel (e.g. 'Transform panel > Shape Properties')
+        for c in crumbs:
+            if re.search(r"\bpanels?\b", c, flags=re.IGNORECASE):
+                chosen = c
+                break
+        if not chosen:
+            if len(crumbs) >= 2 and crumbs[0].lower() == "window":
+                chosen = crumbs[1]
+            else:
+                chosen = crumbs[0]
+        chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
+        chosen = re.sub(
+            r"\s+(?:panel(?:\s+(?:context\s+menu|menu|footer|options|bar|controls?|tab|filter|bottom|top))?|context\s+menu|menu|pane|options)$",
+            "",
+            chosen,
+            flags=re.IGNORECASE,
+        ).strip()
+        chosen = re.sub(r"\s+", " ", chosen).lower()
+        if chosen and chosen not in ("panel", "panels", "menu", "window"):
+            out.add(chosen)
+    return out
 
 
 def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: str = "", item_kind: str = "") -> bool:
@@ -1219,13 +1256,8 @@ def validate_map(
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
-                            where_norm = normalize_label(inv_row.where)
-                            base_panel_norm = re.sub(
-                                r"\s+panel(?:\s+(?:menu|footer|options|bar|controls?|tab))?$",
-                                "",
-                                where_norm,
-                            ).strip()
-                            if panel_norm and base_panel_norm and panel_norm != base_panel_norm:
+                            base_panels = extract_baseline_panel_names(inv_row.where)
+                            if panel_norm and base_panels and panel_norm not in base_panels:
                                 add(
                                     row.line,
                                     "unreconciled-version-change",
@@ -2160,6 +2192,36 @@ def run_self_test() -> int:
             rc == 1 and any("unreconciled-version-change" in e and "AI-0460" in e for e in errs),
             f"errs={errs}",
         )
+
+        # Unchanged panel controls with real subpath / Window > menu locations must PASS cross-version validation
+        subpath_inv = (
+            BASE_INVENTORY
+            + "| `AI-0179` | Transform: Corner Radius | panel-menu | Transform panel > Shape Properties |\n"
+            + "| `AI-0010` | Magic Wand options: Use All Layers | panel-menu | Window > Magic Wand menu |\n"
+        )
+        v31_sub_parts = dict(full_capture_parts)
+        v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
+            "Transform",
+            "Transform > Corner Radius",
+            "Magic Wand > Use All Layers",
+        ]
+        (cap_dir / "illustrator-31.0.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "31.0", "parts": v31_sub_parts}),
+            encoding="utf-8",
+        )
+        unchanged_sub_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 3 | 3 | `no` | `panel-menu` | `AI-0010` | `panel.magic_wand.use_all_layers` | `Use All Layers` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        ).replace(
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Transform` | `right` | 1 | 4 | 1 | 1 | `no` | `panel` | `null` | `panel.transform` | `Transform` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Transform` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `AI-0179` | `panel.transform.corner_radius` | `Corner Radius` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
+        check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
         (cap_dir / "illustrator-31.0.json").write_text(
             json.dumps({"program": "Illustrator", "version": "31.0", "parts": full_capture_parts}),
             encoding="utf-8",
