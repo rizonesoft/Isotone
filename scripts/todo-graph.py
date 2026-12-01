@@ -6620,14 +6620,14 @@ def design_findings(todos: list[Todo]) -> list[tuple[str, str]]:
         if not _section_reaches_dep(ref, map_producer, edges):
             out.append(("design-layout-map-missing",
                         f"{t.path}:{s.line}: §{num} builds or changes a {app} menu, tool rail/toolbar/tool strip, "
-                        f"options bar, panel, or dialog but does not depend (directly or transitively) on "
+                        f"options bar, panel, dialog, or Preferences page but does not depend (directly or transitively) on "
                         f"{map_producer} (which writes {map_path})"))
         if (design_root() / map_path).is_file():
             design_entries = found.get(ref, {}).get("design", [])
             if not _design_cites_map(design_entries, map_path):
                 out.append(("design-layout-map-missing",
                             f"{t.path}:{s.line}: §{num} builds or changes a {app} menu, tool rail/toolbar/tool strip, "
-                            f"options bar, panel, or dialog while `{map_path}` exists, but its `**Design:**` line "
+                            f"options bar, panel, dialog, or Preferences page while `{map_path}` exists, but its `**Design:**` line "
                             f"does not cite `{map_path}`"))
     return out
 
