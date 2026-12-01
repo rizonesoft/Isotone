@@ -615,10 +615,26 @@ def extract_baseline_panel_names(
     implicit_out: set[str] = set()
     raw = strip_md(where).strip()
     if raw:
+        raw_alts: list[str] = []
         for alt in re.split(r"\s*;\s*|\s+/\s+", raw):
             alt = alt.strip()
             if not alt:
                 continue
+            # Split 'A and B' into separate alternatives when the whole phrase is not a declared panel
+            # (keeps '3D and Materials' intact while splitting 'Properties Quick Actions and Contextual Task Bar').
+            if " and " in alt.lower() and not re.search(r"\bpanels\b", alt, flags=re.IGNORECASE):
+                alt_norm = re.sub(r"\s+", " ", re.sub(r"\s+panels?\b.*$", "", alt, flags=re.IGNORECASE)).strip().lower()
+                if alt_norm not in declared:
+                    and_parts = [p.strip() for p in re.split(r"\s+and\s+", alt, flags=re.IGNORECASE) if p.strip()]
+                    if len(and_parts) >= 2 and any(
+                        re.sub(r"\s+", " ", p).strip().lower() in declared
+                        or any(re.sub(r"\s+", " ", p).strip().lower().startswith(f"{d} ") for d in declared if len(d) >= 4)
+                        for p in and_parts
+                    ):
+                        raw_alts.extend(and_parts)
+                        continue
+            raw_alts.append(alt)
+        for alt in raw_alts:
             crumbs = [c.strip() for c in alt.split(">") if c.strip()]
             if not crumbs:
                 continue
@@ -639,6 +655,7 @@ def extract_baseline_panel_names(
                     if len(crumbs) >= 2 and chosen.lower() not in NON_PANEL_LOCATION_WORDS:
                         is_explicit = True
             had_panel_word = bool(re.search(r"\bpanels?\b", chosen, flags=re.IGNORECASE))
+            had_menu_word = bool(re.search(r"\bmenus?\b", chosen, flags=re.IGNORECASE))
             has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
             chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
             # Strip everything from 'panel'/'panels' onward, including leading generic 'Panel menu' / 'Panel Options'
@@ -662,6 +679,22 @@ def extract_baseline_panel_names(
                 p = re.sub(r"\s+", " ", piece).strip().lower()
                 if not p:
                     continue
+                if p not in declared:
+                    # Strip leading '<X> tool ' context qualifier before a declared panel (e.g. 'Artboard tool Control panel')
+                    if had_panel_word:
+                        tool_stripped = re.sub(r"^.+?\btool\s+", "", p).strip()
+                        if tool_stripped in declared:
+                            p = tool_stripped
+                    # Strip trailing ' on <context>' or ' quick actions' when prefix is a declared panel
+                    if p not in declared:
+                        ctx_stripped = re.sub(r"\s+(?:on\s+.+|quick\s+actions)$", "", p).strip()
+                        if ctx_stripped in declared:
+                            p = ctx_stripped
+                    # Strip trailing modifier word before 'menus' (e.g. 'Control font menus' -> 'control')
+                    if p not in declared and had_menu_word and " " in p:
+                        mod_stripped = p.rsplit(" ", 1)[0].strip()
+                        if mod_stripped in declared:
+                            p = mod_stripped
                 if p in declared:
                     target_set.add(p)
                     continue
@@ -2386,7 +2419,14 @@ def run_self_test() -> int:
             + "| ID | Feature | Kind | Where |\n"
             + "| --- | --- | --- | --- |\n"
             + "| `PS-A-1590` | Paragraph Styles panel | panel | Window > Paragraph Styles |\n"
-            + "| `PS-A-1594` | Load Styles / Save Default Type Styles | command | Panel menu |\n"
+            + "| `PS-A-1594` | Load Styles / Save Default Type Styles | command | Panel menu |\n\n"
+            + "## Workspace and Artboards\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `AI-1199` | Control panel | panel | Window > Control |\n"
+            + "| `AI-0853` | Move / Copy artwork with artboard | panel-option | Artboard tool Control panel |\n"
+            + "| `AI-1284` | Retype prompt | panel-option | Properties on generated art |\n"
+            + "| `PS-A-1456` | Remove Background | panel-option | Properties Quick Actions and Contextual Task Bar |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2429,6 +2469,11 @@ def run_self_test() -> int:
             "Properties",
             "Properties > View Mode Onion Skin",
             "Properties > Load Styles / Save Default Type Styles",
+            "Properties > Move / Copy artwork with artboard",
+            "Properties > Retype prompt",
+            "Properties > Remove Background",
+            "Control",
+            "Control > Move / Copy artwork with artboard",
             "Paragraph Styles",
             "Paragraph Styles > Load Styles / Save Default Type Styles",
             "Contextual Task Bar",
@@ -2478,18 +2523,34 @@ def run_self_test() -> int:
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `PS-B-1331` | `panel.contextual_task_bar` | `Contextual Task Bar` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Properties` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `PS-B-1357` | `panel.properties` | `Properties` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Properties` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `AI-1284` | `panel.properties.retype_prompt` | `Retype prompt` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Properties` | `right` | 1 | 17 | 3 | 3 | `no` | `panel-menu` | `PS-A-1456` | `panel.properties.remove_bg` | `Remove Background` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 1 | 1 | `no` | `panel` | `PS-A-1590` | `panel.paragraph_styles` | `Paragraph Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 19 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 19 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Control` | `right` | 1 | 19 | 1 | 1 | `no` | `panel` | `AI-1199` | `panel.control` | `Control` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Control` | `right` | 1 | 19 | 2 | 2 | `no` | `panel-menu` | `AI-0853` | `panel.control.move_copy_artwork` | `Move / Copy artwork with artboard` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 20 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 20 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
 
+        # Moving AI-0853 ('Artboard tool Control panel') from Control to Properties must FAIL!
+        moved_control_to_props = unchanged_sub_v31.replace(
+            "| `default` | `Control` | `right` | 1 | 19 | 2 | 2 | `no` | `panel-menu` | `AI-0853` | `panel.control.move_copy_artwork` | `Move / Copy artwork with artboard` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Properties` | `right` | 1 | 17 | 4 | 4 | `no` | `panel-menu` | `AI-0853` | `panel.control.move_copy_artwork` | `Move / Copy artwork with artboard` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_control_to_props, inv_text=subpath_inv)
+        check_case(
+            "cross-version-tool-qualified-control-panel-move-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "AI-0853" in e for e in errs),
+            f"errs={errs}",
+        )
+
         # Moving PS-A-1594 (generic 'Panel menu' under Paragraph Styles) to Properties must FAIL!
         moved_panel_menu_to_props = unchanged_sub_v31.replace(
             "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
-            "| `default` | `Properties` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Properties` | `right` | 1 | 17 | 4 | 4 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(moved_panel_menu_to_props, inv_text=subpath_inv)
         check_case(
