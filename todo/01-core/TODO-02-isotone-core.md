@@ -11,15 +11,14 @@ track: C2
 
 # TODO-02 -- isotone::core: Shared Services
 
-> **Goal:** Every non-UI service shared across the native C++23 suite exists once in `isotone::core` (`native/core/`), built on the Phase 1 foundations (`D01 T27 §1`, `D01 T27 §2`, `D01 T19 §1`, `D01 T28 §1`) with zero duplication: suite app-data helpers and the shared command registry, the suite-scoped settings store with locked merge and cross-process change notification, single-instance file-open forwarding over Impossible SDK IPC, one undo history for every editor, and the suite save-over freeze-check proof over `isotone::core::Save`.
+> **Goal:** Every non-UI service shared across the native C++23 suite exists once in `isotone::core` (`native/core/`), built on the Phase 1 foundations (`D01 T27 §1`, `D01 T27 §2`, `D01 T19 §1`, `D01 T28 §1`) with zero duplication: suite app-data helpers and shared audit-log helpers, the suite-scoped settings store with locked merge and cross-process change notification, single-instance file-open forwarding over Impossible SDK IPC, one undo history for every editor, and the suite save-over freeze-check proof over `isotone::core::Save`.
 
 > [!IMPORTANT]
-> **Current state (verified 2026-12-01):** `native/core/` (`isotone::core`) already ships `build_info.h`, `error.h`, `app_paths.h`, and `log.h` (`D01 T27 §1`), `atomic_file.h` and `settings.h` (`D01 T27 §2`), and `imaging/premultiply.h` (`D00 T04 §2`). `D01 T19 §1` owns the seven-invariant user-document save sequence (`isotone::core::Save`), and `D01 T28 §1` moves `isotone::core` onto Impossible SDK `base`. What `native/core/` still lacks is the suite-level `AppFolders` helper and `CommandRegistry` (`§1`), the suite-scoped `SuiteSettings` store (`§2`), `SingleInstance` forwarding (`§3`), the shared `UndoHistory` (`§4`), and the suite-wide save-over freeze-check fixtures (`§5`).
+> **Current state (verified 2026-12-01):** `native/core/` (`isotone::core`) already ships `build_info.h`, `error.h`, `app_paths.h`, and `log.h` (`D01 T27 §1`), `atomic_file.h` and `settings.h` (`D01 T27 §2`), and `imaging/premultiply.h` (`D00 T04 §2`). `D01 T19 §1` owns the seven-invariant user-document save sequence (`isotone::core::Save`), and `D01 T28 §1` moves `isotone::core` onto Impossible SDK `base`. What `native/core/` still lacks is the suite-level `AppFolders` helper and structured log verification helpers (`§1`), the suite-scoped `SuiteSettings` store (`§2`), `SingleInstance` forwarding (`§3`), the shared `UndoHistory` (`§4`), and the suite-wide save-over freeze-check fixtures (`§5`). Per `AGENTS.md`'s two-app sharing rule, `CommandRegistry` stays in `native/stilus/` (`D02 T02 §1`) until Gesso becomes its second shipping app consumer in Phase 14 (`D00 T07 §16`).
 <!-- claim: exists native/core/include/isotone/core/app_paths.h -->
 <!-- claim: exists native/core/include/isotone/core/log.h -->
 <!-- claim: exists native/core/include/isotone/core/atomic_file.h -->
 <!-- claim: exists native/core/include/isotone/core/settings.h -->
-<!-- claim: absent native/core/include/isotone/core/command_registry.h -->
 <!-- claim: absent native/core/include/isotone/core/suite_settings.h -->
 <!-- claim: absent native/core/include/isotone/core/single_instance.h -->
 <!-- claim: absent native/core/include/isotone/core/undo_history.h -->
@@ -68,21 +67,21 @@ track: C2
 
 ## Outcome
 
-- `isotone::core` provides `AppFolders::suite()` (extending `D01 T27 §1` with zero duplication) and `isotone::core::CommandRegistry` (consumed by `foundation-host` and Stilus first, then Gesso and Albumen).
+- `isotone::core` provides `AppFolders::suite()` (extending `D01 T27 §1` with zero duplication, consumed by `SuiteSettings`, color management, AI core, and develop presets across all suite apps) and structured JSON log severity-inspection helpers.
 - `isotone::core::SuiteSettings` stores suite-wide preferences in `<suite root>\settings\settings.json` over `D01 T27 §2`'s locked `AtomicFile` merge with zero lost updates and cross-process change notification.
 - `isotone::core::SingleInstance` forwards file-open arguments to a running app instance over Impossible SDK IPC with bounded client timeouts.
 - `isotone::core::UndoHistory` is the single undo/redo engine for Stilus, Gesso, and Albumen (bounded stack, transactions, `record`, `try_merge`, save-point dirty tracking).
-- `native/tests/fixtures/save-over/` and `SaveOver.*` prove the suite save-over freeze check and Stilus SVG byte-identity directly on `D01 T19 §1`'s `isotone::core::Save` with zero duplicate writers.
+- `native/tests/fixtures/save-over/` and `SaveOver.*` prove the suite save-over freeze check and Stilus SVG byte-identity directly on `D01 T19 §1`'s `isotone::core::Save` with failure injection through the production callers.
 
 **Adjacency:** list=not-applicable (services with no browsable records); document=not-applicable (no printed output); settings=applicable @ D01 T02 §2; reporting=not-applicable (no summaries of its own); notifications=not-applicable (apps own their status strips); permissions=applicable @ D01 T02 §5; audit=applicable @ D01 T02 §1; exchange=not-applicable (no foreign formats); reverse=applicable @ D01 T02 §4
 
-**Adjacency rationale:** The suite settings store is the shared settings adjacency (§2); the save-over contract proves refusal of read-only or locked targets (§5); the command registry and `D01 T27 §1` logger form the audit trail (§1); the shared undo history is every app's reverse adjacency (§4).
+**Adjacency rationale:** The suite settings store is the shared settings adjacency (§2); the save-over contract proves refusal of read-only or locked targets (§5); the suite app-data and structured log audit helpers extend `D01 T27 §1`'s audit trail (§1); the shared undo history is every app's reverse adjacency (§4).
 
 ## Implementation Order
 
 | Order | Section | Deliverable                                                  | Depends On                         | Status |
 | :---: | :-----: | ------------------------------------------------------------ | ---------------------------------- | :----: |
-|   1   |   §1    | Suite app-data helpers and the shared command registry       | D00 T07 §4, D01 T27 §1             |  [ ]   |
+|   1   |   §1    | Suite app-data helpers and structured audit log checks       | D00 T07 §4, D01 T27 §1             |  [ ]   |
 |   2   |   §2    | The suite-scoped settings store                              | §1, D01 T27 §2                     |  [ ]   |
 |   3   |   §3    | Single instance and file-open forwarding                     | §1, D01 T28 §1                     |  [ ]   |
 |   4   |   §4    | One undo history for the suite                               | D00 T07 §4, D02 T03 §1             |  [ ]   |
@@ -90,19 +89,18 @@ track: C2
 
 ---
 
-## 1. Suite App-Data Helpers and the Shared Command Registry
+## 1. Suite App-Data Helpers and Structured Audit Log Checks
 
-`D01 T27 §1` already shipped `isotone::core::AppFolders` and `isotone::core::Log` in `native/core/`. This section builds on them without duplication: it adds `AppFolders::suite()` for suite-wide shared data (`%LOCALAPPDATA%\Rizonesoft\Isotone\`) and adds `isotone::core::CommandRegistry` (named commands with `can_execute`, `execute`, shortcut metadata, planned-owner metadata, and structured audit logging through `isotone::core::Log`). Two real consumers use `CommandRegistry` immediately: the foundation test host (`native/tests/foundation-host/`) and Stilus (`D02 T02 §1`), followed by Gesso (Phase 14) and Albumen (Phase 28). App-level startup log read-back belongs to each app's skeleton (`D02 T02 §1` for Stilus, `D00 T07 §16` for Gesso), so this section's proofs run standalone in `native/tests/core/`. This is non-feature core infrastructure, so it carries no `**Exceed:**` paragraph.
+`D01 T27 §1` already shipped `isotone::core::AppFolders` and `isotone::core::Log` in `native/core/`. This section builds on them without duplication: it adds `AppFolders::suite()` for suite-wide shared data (`%LOCALAPPDATA%\Rizonesoft\Isotone\`, consumed across the suite by `SuiteSettings` in §2, `D01 T04 §1` color management, `D01 T05 §1` AI core, and `D01 T07 §1` develop presets) and adds structured JSON log severity-inspection helpers (`Log::count_at_or_above`) so every app and test can assert zero `"level":"Error"`/`"level":"Fatal"` records without text-grepping retired formats. Per `AGENTS.md`'s two-app sharing rule, `CommandRegistry` lives in Stilus (`D02 T02 §1`) first and promotes to `isotone::core` when Gesso becomes its second shipping app consumer in Phase 14 (`D00 T07 §16`). App-level startup log read-back belongs to each app's skeleton (`D02 T02 §1` for Stilus, `D00 T07 §16` for Gesso), so this section's proofs run standalone in `native/tests/core/`. This is non-feature core infrastructure, so it carries no `**Exceed:**` paragraph.
 
 **Fidelity:** no surface of its own (shared C++23 core service).
 **Needs:** Windows host (build/test)
 
 - [ ] Extend `isotone::core::AppFolders` in `native/core/include/isotone/core/app_paths.h` (`native/core/src/app_paths.cpp`) with `AppFolders::suite(AppFolderSources)` resolving `<local app data>\Rizonesoft\Isotone\` (or `<exe dir>\Isotone\` in portable mode) and its `settings`, `caches`, and `presets` folders without duplicating per-app path resolution. Done when: `AppPaths.SuiteFolderResolvesPerUserAndPortable` passes in `native/tests/core/app_paths_test.cpp`.
-- [ ] Add `isotone::core::CommandRegistry` in `native/core/include/isotone/core/command_registry.h` (`native/core/src/command_registry.cpp`): register commands by stable id (`file.save`, `edit.undo`, etc.) with label key, `can_execute` predicate, `execute` handler, or `PlannedOwner` (`D<NN> T<NN> §<N>`) for not-yet-built commands; reject duplicate ids; log one structured audit line per invoked command through `isotone::core::Log`. Done when: `CommandRegistry.ExecutesAndLogsAuditEvent`, `CommandRegistry.RejectsDuplicateId`, and `CommandRegistry.PlannedCommandReportsOwnerAndCannotExecute` pass.
-- [ ] Wire `CommandRegistry` into `native/tests/foundation-host/` for its placeholder menu commands (first consumer; Stilus in `D02 T02 §1` is the second consumer). Done when: `foundation-host` dispatches its menu commands through `CommandRegistry` with zero direct command switch statements.
-- [ ] Commit: `"core: suite app-data folder and shared command registry"`
+- [ ] Add structured JSON log severity inspection (`isotone::core::count_log_records_at_or_above` in `native/core/include/isotone/core/log.h` and `native/core/src/log.cpp`) parsing the JSON `"level"` field (`Error`, `Fatal`) from both the in-memory ring buffer and a day's JSONL log file. Done when: `Log.CountsStructuredErrorAndFatalRecords` passes and asserts an injected `LogLevel::Error` increases the count from 0 to 1.
+- [ ] Commit: `"core: suite app-data folder and structured audit log severity check"`
 
-**Test checkpoint:** Unit test: `ctest --preset x64-release -R "AppPaths|CommandRegistry"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with `AppPaths.SuiteFolderResolvesPerUserAndPortable`, `CommandRegistry.ExecutesAndLogsAuditEvent`, `CommandRegistry.RejectsDuplicateId`, and `CommandRegistry.PlannedCommandReportsOwnerAndCannotExecute` passing; `pwsh scripts/check-all.ps1` exits 0. Cheaper substitute that fails: duplicating `AppFolders` or `Log` from `D01 T27 §1`, or requiring Stilus/Gesso executables before their skeletons exist.
+**Test checkpoint:** Unit test: `ctest --preset x64-release -R "AppPaths|Log.CountsStructuredError"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with `AppPaths.SuiteFolderResolvesPerUserAndPortable` and `Log.CountsStructuredErrorAndFatalRecords` passing; `pwsh scripts/check-all.ps1` exits 0. Cheaper substitute that fails: duplicating `AppFolders` or `Log` from `D01 T27 §1`, or promoting a single-app type into `isotone::core` before a second shipping app consumes it.
 
 ## 2. The Suite-Scoped Settings Store
 
@@ -153,14 +151,14 @@ Every editor needs undo/redo with transactions, drag/scrub command merging, reco
 **Freeze check:** Save-over writes through `isotone::core::Save` (`D01 T19 §1`): temp file with fresh random name in the target directory, pre-commit validation, flush of temp/journal/parent directory, non-replacing rename through held handles; killing or failing before commit leaves the original byte-identical, and a read-only, locked, or missing-folder target is refused leaving the document open and dirty. Fixture source: `native/tests/fixtures/save-over/` (small SVG and PNG, created by this section). Stilus saving `native/tests/fixtures/stilus/svg/bezier-sample.svg` through `isotone::core::Save` produces byte-identical output before and after this section.
 
 - [ ] Add `native/tests/fixtures/save-over/` (one small GPL-3.0 SVG and one small PNG with provenance in `native/tests/fixtures/save-over/README.md`) and `native/tests/core/save_over_test.cpp` proving through `isotone::core::Save` (`D01 T19 §1`): interrupted write before commit leaves the original SHA-256 unchanged, read-only target refuses, locked target refuses, and missing folder refuses. Done when: `SaveOver.InterruptedWriteLeavesOriginalByteIdentical`, `SaveOver.ReadOnlyTargetRefuses`, `SaveOver.LockedTargetRefuses`, and `SaveOver.MissingFolderRefuses` pass.
-- [ ] Prove Stilus's SVG save of `native/tests/fixtures/stilus/svg/bezier-sample.svg` through `isotone::core::Save` produces byte-identical output and assert that `native/` contains zero second user-document atomic writer (and that `SuiteSettings` writes solely through `D01 T27 §2`'s `AtomicFile`). Done when: `SaveOver.StilusSvgSaveIsByteIdentical` passes and `git grep -n "class AtomicFileWriter" native/` prints nothing.
+- [ ] Prove Stilus's production Save/Save As path (`D02 T04 §1`) and `SuiteSettings` (§2) actually route through `isotone::core::Save` (`D01 T19 §1`) and `isotone::core::AtomicFile` (`D01 T27 §2`) respectively by injecting a seam failure into `Save` during Stilus's production Save of `native/tests/fixtures/stilus/svg/bezier-sample.svg` and into `AtomicFile` during `SuiteSettings::set`, asserting each production caller refuses cleanly and leaves the original file byte-identical, and proving Stilus's SVG save produces byte-identical output. Done when: `SaveOver.StilusSvgSaveIsByteIdentical`, `SaveOver.ProductionStilusSaveRoutesThroughCoreSaveSeam`, and `SaveOver.ProductionSuiteSettingsRoutesThroughAtomicFileSeam` pass.
 - [ ] Commit: `"core: suite save-over freeze check on isotone::core::Save"`
 
-**Test checkpoint:** Unit test: `ctest --preset x64-release -R "SaveOver"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with all five `SaveOver.*` cases passing; `git grep -n "class AtomicFileWriter" native/` prints nothing; `pwsh scripts/check-all.ps1` exits 0. Cheaper substitute that fails: building a second app-local atomic writer instead of consuming `D01 T19 §1`'s `isotone::core::Save`.
+**Test checkpoint:** Unit test: `ctest --preset x64-release -R "SaveOver"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with all seven `SaveOver.*` cases passing (including production-caller failure-injection routing proofs for both Stilus Save and `SuiteSettings`); `pwsh scripts/check-all.ps1` exits 0. Cheaper substitute that fails: grepping for a class name instead of proving production callers route through the shared seams.
 
 ## Verification
 
 - [ ] `pwsh scripts/check-all.ps1` exits 0 across every native preset, sanitizer lane, and Python TODO gate
-- [ ] `ctest --preset x64-release -R "AppPaths|CommandRegistry|SuiteSettings|SingleInstance|UndoHistory|SaveOver"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0
+- [ ] `ctest --preset x64-release -R "AppPaths|Log.CountsStructuredError|SuiteSettings|SingleInstance|UndoHistory|SaveOver"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0
 - [ ] `native/tests/fixtures/save-over/` passes its freeze check on `isotone::core::Save`
 - [ ] `python scripts/todo-graph.py validate` clean

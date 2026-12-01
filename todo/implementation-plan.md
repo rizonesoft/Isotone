@@ -48,7 +48,7 @@ The finished suite is **three standalone creative applications that behave like 
 | Every surface implements the design 1:1 and is held to it by gates | `D00 T01 §9` (Design line, design-lint, reference renders) · `D01 T25 §1`-`§3` (the goldens environment, compare and approve, repeatability) · `D01 T01 §9` (per-control goldens) · `D00 T03 §2` (before record) |
 | The apps carry their own names | `D00 T03 §3` · `D00 T07 §4` (the Stilus native skeleton) · `D00 T07 §16` (the Gesso native skeleton) |
 | One composition root per app, logging to disk | `D01 T02 §1` · `D00 T07 §4` (the Stilus native skeleton) · `D00 T07 §16` (the Gesso native skeleton) · `D04 T01 §2` |
-| Shared once, never copied | `D01 T01 §1`-`§4` (Isotone.UI) · `D01 T02 §1`-`§5` (Isotone.Core) · `D01 T03 §1` · `D01 T04 §1` · `D01 T05 §1` · `D01 T06 §1` · `D01 T07 §1` · `D03 T16 §1` · `D03 T16 §5` · `D03 T17 §2` · `D03 T18 §6` · `D01 T08 §1` · `D01 T09 §1` · `D03 T10 §6` · `D03 T13 §3` · `D04 T13 §1` · `D04 T13 §6` · `D04 T09 §16` · `D04 T10 §7` · `D04 T10 §8` · `D04 T12 §6` · `D01 T07 §9` · `D01 T10 §1` · `D01 T10 §4` · `D01 T10 §9` · `D01 T11 §1` · `D01 T12 §1` · `D01 T07 §10` · `D04 T13 §9` |
+| Shared once, never copied | `D01 T01 §1`-`§4` (Isotone.UI) · `D01 T02 §1`-`§5` (`isotone::core`) · `D01 T03 §1` · `D01 T04 §1` · `D01 T05 §1` · `D01 T06 §1` · `D01 T07 §1` · `D03 T16 §1` · `D03 T16 §5` · `D03 T17 §2` · `D03 T18 §6` · `D01 T08 §1` · `D01 T09 §1` · `D03 T10 §6` · `D03 T13 §3` · `D04 T13 §1` · `D04 T13 §6` · `D04 T09 §16` · `D04 T10 §7` · `D04 T10 §8` · `D04 T12 §6` · `D01 T07 §9` · `D01 T10 §1` · `D01 T10 §4` · `D01 T10 §9` · `D01 T11 §1` · `D01 T12 §1` · `D01 T07 §10` · `D04 T13 §9` |
 | Every edit has a reverse | `D02 T03 §1` · `D02 T03 §4` · `D01 T02 §4` · `D03 T03 §2` · `D04 T02 §1` · `D04 T05 §6` · `D04 T11 §3` · `D01 T10 §1` · `D01 T10 §4` |
 | Saves never damage the user's file | `D01 T19 §1`-`§2` · `D01 T19 §6` · `D02 T04 §1` · `D01 T02 §5` · `D03 T04 §2` |
 | A crash loses nothing | `D01 T19 §3`-`§6` · `D01 T26 §1`-`§2` · `D02 T04 §5` · `D03 T04 §6` |
@@ -262,7 +262,7 @@ Every later phase builds on the native stack's foundations, so this phase proves
 
 ### Phase 2 -- Stilus foundation: composition, hygiene, triage, correctness
 
-Stilus goes first among the apps on the native C++23 stack (`isotone::core`, `isotone::ui`, and Impossible SDK). This phase establishes the layout-map format, glossary, checker, validator rule, and Stilus's driven Illustrator 30.8.2 layout map (`D01 T13 §1`, `§2`, `§7`, `§3`), adds the suite app-data helper, shared command registry, and locked-merge suite settings store over the Phase 1 core services foundation (`D01 T02 §1`, `§2`), builds Stilus's native skeleton (`native/stilus/`, `Stilus.exe` with `stilus.ico`, one composition root, the F12 debug console, and the reconciled triage of all 31 `csharp-final` legacy services in `D02 T02 §1`), establishes one native vector render path with the Suite Card splash (`D02 T02 §2`), puts selection under one owner (`D02 T02 §3`), records resize and rotate as exact undo steps alongside the driven draw-rectangle-and-undo console+log proof (`D02 T03 §1`), structures modular native controllers (`D02 T03 §2`), wires atomic SVG save directly on `D01 T19 §1`'s `isotone::core::Save` with pre-commit validation and dirty tracking (`D02 T04 §1`), and proves SVG round-trip fidelity against committed fixtures and Inkscape goldens (`D02 T04 §2`).
+Stilus goes first among the apps on the native C++23 stack (`isotone::core`, `isotone::ui`, and Impossible SDK). This phase establishes the layout-map format, glossary, checker, validator rule, and Stilus's driven Illustrator 30.8.2 layout map (`D01 T13 §1`, `§2`, `§7`, `§3`), adds the suite app-data helper, structured audit-log checks, and locked-merge suite settings store over the Phase 1 core services foundation (`D01 T02 §1`, `§2`), builds Stilus's native skeleton (`native/stilus/`, `Stilus.exe` with `stilus.ico`, one composition root, the F12 debug console, and the reconciled triage of all 31 `csharp-final` legacy services in `D02 T02 §1`), establishes one native vector render path with the Suite Card splash and Stilus's benchmark fixtures (`D02 T02 §2`), puts selection under one owner (`D02 T02 §3`), records resize and rotate as exact undo steps alongside the driven draw-rectangle-and-undo console+log proof (`D02 T03 §1`), structures modular native controllers (`D02 T03 §2`), wires atomic SVG save directly on `D01 T19 §1`'s `isotone::core::Save` with pre-commit full-semantic validation and dirty tracking (`D02 T04 §1`), and proves SVG round-trip fidelity against committed fixtures and Inkscape goldens (`D02 T04 §2`).
 
 |  ✔  | Section      | Deliverable                                                                   | Items |
 | :-: | ------------ | ----------------------------------------------------------------------------- | :---: |
@@ -271,7 +271,7 @@ Stilus goes first among the apps on the native C++23 stack (`isotone::core`, `is
 | [ ] | `D01 T13 §2` | The layout-map checker                                                        |   5   |
 | [ ] | `D01 T13 §7` | Every layout and dialog section cites its map                                 |   4   |
 | [ ] | `D01 T13 §3` | The Stilus map from a driven Illustrator run                                  |   6   |
-| [ ] | `D01 T02 §1` | Suite app-data helpers and the shared command registry                        |   4   |
+| [ ] | `D01 T02 §1` | Suite app-data helpers and structured audit log checks                        |   3   |
 | [ ] | `D01 T02 §2` | The suite-scoped settings store                                               |   3   |
 | [ ] | `D02 T02 §1` | Stilus native skeleton, legacy service triage, and debug console              |   5   |
 | [ ] | `D02 T02 §2` | One native vector render path and Suite Card splash                           |   5   |
@@ -307,6 +307,7 @@ With its foundation sound, Stilus becomes a complete first release: `Isotone.Cor
 | [ ] | `D01 T01 §7` | Shared window chrome: title bar and caption buttons                            |  16   |
 | [ ] | `D01 T01 §8` | Shared window chrome: document tabs, dock theme, and status bar                |  20   |
 | [ ] | `D01 T02 §3` | Single instance and file-open forwarding                                       |   3   |
+| [ ] | `D01 T02 §4` | One undo history for the suite                                                 |   3   |
 | [ ] | `D02 T02 §4` | Arrange, align, distribute, rotate, and flip                                   |   3   |
 | [ ] | `D02 T02 §5` | Boolean path operations on native cubic-Bezier geometry                        |   3   |
 | [ ] | `D02 T02 §6` | The layers panel on LayerManager                                               |   4   |
@@ -328,7 +329,6 @@ With its foundation sound, Stilus becomes a complete first release: `Isotone.Cor
 | [ ] | `D05 T01 §1` | The clean-machine install procedure                                            |   3   |
 | [ ] | `D05 T01 §8` | Third-party notices in every package                                           |   5   |
 | [ ] | `D02 T05 §4` | Stilus 0.1.0                                                                   |  11   |
-| [ ] | `D01 T02 §4` | One undo history for the suite                                                 |   3   |
 | [ ] | `D01 T02 §5` | Suite save-over freeze check on isotone::core::Save                            |   3   |
 
 > **Superseded:** `D00 T02 §8` -- Pin the .NET 11 GA SDK (lapsed with todo/00-workspace/TODO-02-build-and-test-debt.md, superseded by todo/00-workspace/TODO-06-retire-csharp.md)
