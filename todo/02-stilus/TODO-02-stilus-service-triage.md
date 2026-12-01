@@ -34,6 +34,7 @@ track: N2
 - -> XREF: D02 T16 §3 -- the toolbars, menus, and shortcut sets that read §8's one keymap
 - -> XREF: D00 T03 §3 -- the app icon raster export (`stilus.ico`, `stilus_256.png`, and `stilus_splash_640.png`)
 - -> XREF: D01 T01 §2 -- moves the Suite card splash §2 builds into `isotone::ui` for every app
+- -> XREF: D01 T13 §3 -- the Stilus layout map that §1 and its downstream menus, panels, and dialogs follow (`D01 T13 §7`)
 
 ## Outcome
 
@@ -52,7 +53,7 @@ track: N2
 
 | Order | Section | Deliverable                                                      | Depends On                                        | Status |
 | :---: | :-----: | ---------------------------------------------------------------- | ------------------------------------------------- | :----: |
-|   1   |   §1    | Stilus native skeleton, legacy service triage, and debug console | D00 T07 §4, D00 T03 §3, D01 T02 §1, D01 T02 §2, D01 T28 §1, D01 T22 §2, D01 T25 §3 |  [ ]   |
+|   1   |   §1    | Stilus native skeleton, legacy service triage, and debug console | D00 T07 §4, D00 T03 §3, D01 T02 §1, D01 T02 §2, D01 T13 §3, D01 T28 §1, D01 T22 §2, D01 T25 §3 |  [ ]   |
 |   2   |   §2    | One native vector render path and Suite Card splash              | §1, D00 T03 §3, D01 T24 §1, D01 T25 §3, D01 T28 §3                                 |  [ ]   |
 |   3   |   §3    | Selection has one owner                                          | §1, §2, D01 T22 §2                                                                 |  [ ]   |
 |   4   |   §4    | Arrange, align, distribute, rotate, and flip                     | §3, D02 T03 §2, D01 T02 §4, D01 T22 §2, D01 T25 §3                                 |  [ ]   |

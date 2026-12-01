@@ -43,6 +43,7 @@ track: I17
 - -> XREF: D01 T04 §1 -- profiles for every reader and writer, and the monitor profile §12 tags screenshots with
 - -> XREF: D01 T04 §3 -- CMYK, Lab, and duotone buffers for PSD, TIFF, JPEG, and JPEG XL
 - -> XREF: D01 T06 §1 -- the GEGL op-id map §4 translates XCF filter stacks through
+- -> XREF: D01 T13 §4 -- the Gesso layout map that §5, §8, and §9's format option dialogs follow (`D01 T13 §7`)
 - -> XREF: D01 T07 §4 -- HEIC depth maps become develop depth sources in §5
 - -> XREF: D01 T07 §6 -- the XMP packet core §10 consumes
 - -> XREF: D02 T13 §4 -- printer marks §7 moves
@@ -135,11 +136,11 @@ track: I17
 |   6   |   §3    | PSD read fidelity: live adjustments, styles, text, and smart objects | §13 |  [ ]   |
 |   7   |   §4    | GIMP XCF read | D03 T08 §1, D03 T14 §1, D03 T16 §7, D03 T16 §11, D03 T09 §10 |  [ ]   |
 |   8   |   §14   | GIMP XCF write | §4 |  [ ]   |
-|   9   |   §5    | Modern web formats: WebP, AVIF, HEIF, JPEG XL, JPEG 2000, QOI, JPEG XR | D03 T04 §1 |  [ ]   |
+|   9   |   §5    | Modern web formats: WebP, AVIF, HEIF, JPEG XL, JPEG 2000, QOI, JPEG XR | D03 T04 §1, D01 T13 §4 |  [ ]   |
 |  10   |   §6    | HDR and scientific formats | D03 T15 §4 |  [ ]   |
 |  11   |   §7    | Document formats: PDF import, Photoshop PDF, and PDF export | D03 T16 §5, D02 T13 §14, D02 T14 §9, §15 |  [ ]   |
 |  12   |   §16   | PostScript, EPS, SVG, and metafiles | §7, D03 T16 §5 |  [ ]   |
-|  13   |   §8    | Common and legacy raster formats I | D03 T04 §1, D01 T08 §1, D01 T08 §3 |  [ ]   |
+|  13   |   §8    | Common and legacy raster formats I | D03 T04 §1, D01 T08 §1, D01 T08 §3, D01 T13 §4 |  [ ]   |
 |  14   |   §9    | Legacy raster formats II and text and resource exports | §8, D01 T08 §1, D02 T18 §8 |  [ ]   |
 |  15   |   §11   | JPEG, PNG, and TIFF option extensions | D03 T04 §3, D03 T16 §10 |  [ ]   |
 |  16   |   §10   | Metadata: EXIF, IPTC, XMP, and File Info | D03 T08 §1 |  [ ]   |

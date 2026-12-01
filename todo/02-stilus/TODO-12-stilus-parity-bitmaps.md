@@ -43,6 +43,7 @@ track: N12
 - -> XREF: D02 T11 §11 -- the lens framework the bitmap effect lens joins
 - -> XREF: D02 T11 §17 -- Live Paint for editing expanded trace results
 - -> XREF: D01 T04 §3 -- the Lab, CMYK, and duotone conversions the §9 mode commands wait for
+- -> XREF: D01 T13 §3 -- the Stilus layout map that §5's Image Trace panel and PowerTRACE dialog follow (`D01 T13 §7`)
 - -> XREF: D02 T15 §9 -- AI upsampling, shown disabled on the §5 adjustments page until it ships
 - -> XREF: D02 T15 §10 -- AI-assisted tracing that extends §5
 - -> XREF: D01 T02 §3 -- single-instance forwarding Edit Bitmap in Gesso relies on
@@ -78,7 +79,7 @@ track: N12
 |   4   |   §10    | Third-party plug-in filters in Stilus | §2, D01 T09 §2, D01 T09 §4 |  [ ]   |
 |   5   |   §3    | Adjustments in Stilus: the Image Adjustment Lab and adjustment presets | D01 T03 §5, §2 |  [ ]   |
 |   6   |   §4    | The tracing engine: outline tracing, color quantization, and stacking | D01 T03 §3 |  [ ]   |
-|   7   |   §5    | Centerline tracing, the Image Trace panel, and PowerTRACE | §4 |  [ ]   |
+|   7   |   §5    | Centerline tracing, the Image Trace panel, and PowerTRACE | §4, D01 T13 §3 |  [ ]   |
 |   8   |   §6    | Photo artwork: Pointillizer, PhotoCocktail, Object Mosaic, and mockups | §1, D02 T11 §5 |  [ ]   |
 |   9   |   §7    | The Links panel and linked sources | §1 |  [ ]   |
 |   10   |   §8    | SVG filter effects | §2 |  [ ]   |

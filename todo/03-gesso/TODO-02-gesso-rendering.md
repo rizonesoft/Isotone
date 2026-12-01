@@ -35,6 +35,7 @@ track: I2
 - -> XREF: D03 T18 §4 -- Gesso parity export, color management, and print cites §2: the viewport display transform D03 T18 §10 and D03 T18 §5 drive; §3: blend gamma in the render graph from D03 T18 §4's advanced settings; §5: the GPU path with CPU parity for the display transform
 - -> XREF: D03 T20 §5 -- Gesso parity workspace cites §1: the tile cache and swap D03 T20 §5 tunes; §5: the ComputeSharp GPU path D03 T20 §5 toggles
 - -> XREF: D01 T07 §10 -- moves §5's GPU device selection, device loss, and fallback to src/Isotone.Core/Gpu/
+- -> XREF: D01 T13 §4 -- the Gesso layout map that §2 and its downstream menus, panels, and dialogs follow (`D01 T13 §7`)
 
 ## Outcome
 
@@ -52,7 +53,7 @@ track: I2
 | Order | Section | Deliverable                                          | Depends On              | Status |
 | :---: | :-----: | ---------------------------------------------------- | ----------------------- | :----: |
 |   1   |   §1    | The tiled image store                                | D03 T01 §1              |  [ ]   |
-|   2   |   §2    | The viewport on the tiled document                   | §1, D03 T01 §2          |  [ ]   |
+|   2   |   §2    | The viewport on the tiled document                   | §1, D03 T01 §2, D01 T13 §4 |  [ ]   |
 |   3   |   §3    | The render graph composites layers                   | §1                      |  [ ]   |
 |   4   |   §4    | Blend modes with golden tests                        | §3                      |  [ ]   |
 |   5   |   §5    | The ComputeSharp compositing path with CPU parity    | §4                      |  [ ]   |

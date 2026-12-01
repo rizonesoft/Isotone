@@ -1098,6 +1098,11 @@ SEVERITY_MAP: dict[str, str] = {
     # a Design deviation still open (its follow-up not [x]) in a file whose
     # app has a release section stamped on or after the day it opened.
     "design-deviation-open-at-release": "fatal",
+    # a menu, tool rail/toolbar/tool strip, options bar, panel, or dialog
+    # section of an app that does not depend (directly or transitively) on its
+    # app's layout-map producer section, or omits its app's layout map from its
+    # `**Design:**` line once `docs/design/layout-maps/<app>.md` exists.
+    "design-layout-map-missing": "fatal",
     # the proof table in todo/README.md missing, lacking its Runner column,
     # omitting or duplicating one of the eight C++ proof kinds, leaving a
     # Runner cell blank, or marking a runner unusable outside the grammar
@@ -6423,6 +6428,81 @@ def _design_baseline_committed_text() -> str | None:
     return git_file_at(_trusted_base_label(), "todo/" + DESIGN_BASELINE_NAME)
 
 
+# App domain -> (app slug, layout-map producer section ref, layout-map path).
+# Shared `01-core` controls (`isotone::ui`) are intentionally absent and remain exempt.
+LAYOUT_MAP_BY_DOMAIN: dict[str, tuple[str, str, str]] = {
+    "02": ("stilus", "D01 T13 §3", "docs/design/layout-maps/stilus.md"),
+    "03": ("gesso", "D01 T13 §4", "docs/design/layout-maps/gesso.md"),
+    "04": ("albumen", "D01 T13 §5", "docs/design/layout-maps/albumen.md"),
+    "07": ("tinctura", "D07 T01 §3", "docs/design/layout-maps/tinctura.md"),
+    "08": ("capio", "D08 T01 §3", "docs/design/layout-maps/capio.md"),
+    "09": ("folium", "D09 T01 §3", "docs/design/layout-maps/folium.md"),
+}
+
+# Surface keywords and design specs that indicate a section builds or changes
+# a menu, tool rail/toolbar/tool strip, options/property bar, panel, or dialog.
+LAYOUT_SURFACE_RE = re.compile(
+    r"(?:"
+    r"\b(?:menu\s+bar|every\s+menu|[a-z]+\s+menu|menus|tool\s+rail|toolbar|tool\s+strip|"
+    r"options\s+bar|property\s+bar|panels?|dialogs?)\b"
+    r"|docs/design/(?:shell-layout\.md|components/(?:Menu|Dialog|Panel|ToolRail|Toolbar|OptionsBar|WindowChrome)/)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _section_layout_body(t: Todo, s: Section) -> str:
+    """Return the section text from its heading up to the next `## ` heading."""
+    p = Path(t.path)
+    if not p.is_file():
+        p = TODO_DIR.parent / t.path
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    out: list[str] = []
+    for idx in range(max(0, s.line - 1), len(lines)):
+        if idx > max(0, s.line - 1) and lines[idx].startswith("## "):
+            break
+        out.append(lines[idx])
+    return "\n".join(out)
+
+
+def _normalize_section_dep(dom: str, todo_num: str, raw_dep: str) -> str:
+    r = raw_dep.strip()
+    if r.startswith("§"):
+        return f"D{dom} T{todo_num} {r}"
+    if r.startswith("T"):
+        return f"D{dom} {r}"
+    return r
+
+
+def _section_reaches_dep(start: str, target: str, deps_map: dict[str, set[str]]) -> bool:
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        if cur == target:
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for nxt in deps_map.get(cur, ()):
+            if nxt not in seen:
+                stack.append(nxt)
+    return False
+
+
+def _design_cites_map(design_entries: list[dict], map_path: str) -> bool:
+    for d in design_entries[:1]:
+        parsed, _ = parse_design_line(d["body"])
+        for ref in parsed.get("refs", ()):
+            base = ref.split("#", 1)[0]
+            if base == map_path:
+                return True
+    return False
+
+
 def _surface_sections(todos: list[Todo]) -> dict[str, tuple[Todo, int, Section]]:
     """Every section whose Fidelity line names a surface (not exempt)."""
     return {
@@ -6536,6 +6616,39 @@ def design_findings(todos: list[Todo]) -> list[tuple[str, str]]:
                                     f"{dev['where']}: the Design deviation opened {dev['day']} is still open "
                                     f"(follow-up {dev['follow']} is not [x]) while the {app} release {rel_ref} "
                                     f"is stamped {stamped_on}; close it before the release stamps"))
+    # Layout-map dependency and citation rule (D01 T13 §7): every app surface
+    # section building or changing a menu, tool rail/toolbar/tool strip,
+    # options/property bar, panel, or dialog must depend (directly or
+    # transitively) on its app's layout-map producer and cite
+    # `docs/design/layout-maps/<app>.md` on `**Design:**` once that map exists.
+    deps_map: dict[str, set[str]] = {}
+    for ref, (t, num, s) in sections.items():
+        dom = t.domain.split("-")[0]
+        deps_map[ref] = {_normalize_section_dep(dom, t.number, d) for d in s.depends_on}
+    for ref, (t, num, s) in sorted(surfaces.items()):
+        if s.moved or s.lapsed:
+            continue
+        dom = t.domain.split("-")[0]
+        spec = LAYOUT_MAP_BY_DOMAIN.get(dom)
+        if spec is None:
+            continue
+        app, map_producer, map_path = spec
+        if ref == map_producer:
+            continue
+        if not LAYOUT_SURFACE_RE.search(_section_layout_body(t, s)):
+            continue
+        if not _section_reaches_dep(ref, map_producer, deps_map):
+            out.append(("design-layout-map-missing",
+                        f"{t.path}:{s.line}: §{num} builds or changes a {app} menu, tool rail/toolbar/tool strip, "
+                        f"options bar, panel, or dialog but does not depend (directly or transitively) on "
+                        f"{map_producer} (which writes {map_path})"))
+        if (design_root() / map_path).is_file():
+            design_entries = found.get(ref, {}).get("design", [])
+            if not _design_cites_map(design_entries, map_path):
+                out.append(("design-layout-map-missing",
+                            f"{t.path}:{s.line}: §{num} builds or changes a {app} menu, tool rail/toolbar/tool strip, "
+                            f"options bar, panel, or dialog while `{map_path}` exists, but its `**Design:**` line "
+                            f"does not cite `{map_path}`"))
     return out
 
 
@@ -13366,15 +13479,18 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             check("design: a domain outside the apps never gates a release", _dclasses(), [])
             (dtodo / "96-design").rename(dtodo / "02-design")
             dfile = dtodo / "02-design" / "TODO-01-design.md"
-            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
-                             .replace("D96 T01", "D02 T01"), encoding="utf-8")
+            _dstamped_02 = (
+                _dstamped.replace("domain: 96-design", "domain: 02-design")
+                .replace("D96 T01", "D02 T01")
+                .replace("| 1 | §1 | Thing 1 | -- | [ ] |", "| 1 | §1 | Thing 1 | D01 T13 §3 | [ ] |")
+                .replace("| 3 | §3 | Thing 3 | -- | [ ] |", "| 3 | §3 | Thing 3 | D01 T13 §3 | [ ] |")
+            )
+            dfile.write_text(_dstamped_02, encoding="utf-8")
             check("design: an open Stilus deviation beside a Stilus release stamped after it opened is FATAL",
                   _dclasses(), ["design-deviation-open-at-release"])
-            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
-                             .replace("D96 T01", "D02 T01").replace("2026-09-28", "2026-09-26"), encoding="utf-8")
+            dfile.write_text(_dstamped_02.replace("2026-09-28", "2026-09-26"), encoding="utf-8")
             check("design: a release stamped before the deviation opened does not trip it", _dclasses(), [])
-            dfile.write_text(_dstamped.replace("domain: 96-design", "domain: 02-design")
-                             .replace("D96 T01", "D02 T01").replace("follow-up: D02 T01 §3", "follow-up: D02 T01 §2"),
+            dfile.write_text(_dstamped_02.replace("follow-up: D02 T01 §3", "follow-up: D02 T01 §2"),
                              encoding="utf-8")
             check("design: a deviation whose follow-up shipped is closed and silent", _dclasses(), [])
             check("design: the summary counts the closed deviation",
@@ -13383,6 +13499,280 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
             globals()["_design_baseline_committed_text"] = _real_dcommitted
             TODO_DIR, PLAN = saved_d
             __import__("shutil").rmtree(droot, ignore_errors=True)
+
+        # --- layout-map dependency and citation gate (D01 T13 §7) -------------
+        lmroot = root / "layout-map-fixture"
+        lmtodo = lmroot / "todo"
+        for _d in ("01-core", "02-stilus", "03-gesso", "04-albumen", "07-tinctura"):
+            (lmtodo / _d).mkdir(parents=True)
+        (lmroot / "docs" / "design" / "components" / "Button").mkdir(parents=True)
+        (lmroot / "docs" / "design" / "components" / "Button" / "README.md").write_text("# Button\n", encoding="utf-8")
+        (lmroot / "docs" / "design" / "layout-maps").mkdir(parents=True)
+        (lmroot / "docs" / "design" / "layout-maps" / "README.md").write_text("# Layout Maps\n", encoding="utf-8")
+        _lm_base_design = "**Design:** docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both"
+
+        def _lm_doc(dom: str, tid: str, rows_md: list[str], body_md: list[str]) -> str:
+            return (
+                f"---\nschema_version: 1\nid: {tid}\ndomain: {dom}\nstatus: active\n"
+                "last_updated: 2026-12-01\n---\n\n# Fixture\n\n"
+                "## Implementation Order\n\n"
+                "| Step | Section | Deliverable | Depends on | Status |\n"
+                "| --- | --- | --- | --- | --- |\n"
+                + "\n".join(rows_md) + "\n\n"
+                + "\n\n".join(body_md) + "\n"
+            )
+
+        def _lm_sec(num: int, title: str, fid: str, design: str, extra: str = "") -> str:
+            parts = [f"## {num}. {title}\n", fid, design]
+            if extra:
+                parts.append(extra)
+            parts.append(f"- [ ] Build item {num}\n- [ ] Commit: `\"fix: item {num}\"`\n\n**Test checkpoint:** `true`")
+            return "\n".join(parts)
+
+        # Producer TODOs (D01 T13 §3/§4/§5 and D07 T01 §3)
+        (lmtodo / "01-core" / "TODO-13-layout-maps.md").write_text(
+            _lm_doc(
+                "01-core", "core-layout-maps",
+                [
+                    "| 1 | §3 | Stilus map | -- | [ ] |",
+                    "| 2 | §4 | Gesso map | -- | [ ] |",
+                    "| 3 | §5 | Albumen map | -- | [ ] |",
+                ],
+                [
+                    _lm_sec(3, "Stilus Map", "**Fidelity:** no surface of its own -- map spec.", ""),
+                    _lm_sec(4, "Gesso Map", "**Fidelity:** no surface of its own -- map spec.", ""),
+                    _lm_sec(5, "Albumen Map", "**Fidelity:** no surface of its own -- map spec.", ""),
+                ],
+            ),
+            encoding="utf-8",
+        )
+        # Shared 01-core control (must stay exempt)
+        (lmtodo / "01-core" / "TODO-01-ui.md").write_text(
+            _lm_doc(
+                "01-core", "core-ui",
+                ["| 1 | §1 | Shared menu and dialog control | -- | [ ] |"],
+                [_lm_sec(1, "Shared Menu and Dialog", "**Fidelity:** shared menu bar and dialog control.", _lm_base_design)],
+            ),
+            encoding="utf-8",
+        )
+        (lmtodo / "07-tinctura" / "TODO-01-tinctura-plan.md").write_text(
+            _lm_doc(
+                "07-tinctura", "tinctura-plan",
+                ["| 1 | §3 | Tinctura map | -- | [ ] |"],
+                [_lm_sec(3, "Tinctura Layout Map", "**Fidelity:** no surface of its own -- map spec.", "")],
+            ),
+            encoding="utf-8",
+        )
+        saved_lm = (TODO_DIR, PLAN)
+        _real_lm_committed = _design_baseline_committed_text
+        TODO_DIR, PLAN = lmtodo, lmtodo / "implementation-plan.md"
+        globals()["_design_baseline_committed_text"] = lambda: ""
+        try:
+            def _lm_findings() -> list[tuple[str, str]]:
+                return [(c, m) for c, m in design_findings(load_todos()) if c == "design-layout-map-missing"]
+
+            check("layout-map: design-layout-map-missing is FATAL in SEVERITY_MAP",
+                  SEVERITY_MAP.get("design-layout-map-missing"), "fatal")
+            check("layout-map: shared 01-core menu/dialog control remains exempt", _lm_findings(), [])
+
+            # 1) Missing producer dep for menu, tool rail, options bar, panel, dialog, feature-named dialog/panel-menu
+            stilus_file = lmtodo / "02-stilus" / "TODO-01-stilus.md"
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Menu bar | -- | [ ] |",
+                        "| 2 | §2 | Tool rail | -- | [ ] |",
+                        "| 3 | §3 | Options bar | -- | [ ] |",
+                        "| 4 | §4 | Layers panel | -- | [ ] |",
+                        "| 5 | §5 | Export dialog | -- | [ ] |",
+                        "| 6 | §6 | Width Tool | -- | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Menu Bar", "**Fidelity:** Stilus menu bar and File menu.", _lm_base_design),
+                        _lm_sec(2, "Tool Rail", "**Fidelity:** Stilus tool rail.", _lm_base_design),
+                        _lm_sec(3, "Options Bar", "**Fidelity:** Stilus options bar.", _lm_base_design),
+                        _lm_sec(4, "Layers Panel", "**Fidelity:** Stilus Layers panel.", _lm_base_design),
+                        _lm_sec(5, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _lm_base_design),
+                        _lm_sec(
+                            6, "Width Tool",
+                            "**Fidelity:** The Width Tool and Variable Outlines -- goldens under docs/captures/golden/stilus/width/.",
+                            _lm_base_design,
+                            extra="**Treatment:** a Width Point Edit dialog and a profile menu in the Stroke panel.",
+                        ),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            f_missing = _lm_findings()
+            check("layout-map: missing producer dep fires for menu, tool rail, options bar, panel, dialog, and feature-named dialog/panel-menu",
+                  len(f_missing), 6)
+            for _n in range(1, 7):
+                check(f"layout-map: missing dep names §{_n}",
+                      any(f"§{_n} " in m for _, m in f_missing), True)
+
+            # 2) Albumen 'tool strip' spelling without D01 T13 §5 fails, and with D01 T13 §5 passes
+            alb_file = lmtodo / "04-albumen" / "TODO-01-albumen.md"
+            alb_file.write_text(
+                _lm_doc(
+                    "04-albumen", "albumen-ui",
+                    ["| 1 | §1 | Develop tool strip | -- | [ ] |"],
+                    [_lm_sec(1, "Develop Tool Strip", "**Fidelity:** Albumen Develop tool strip.", _lm_base_design)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Albumen 'tool strip' without D01 T13 §5 fails",
+                  any("TODO-01-albumen.md" in m and "§1 " in m for _, m in _lm_findings()), True)
+            alb_file.write_text(
+                _lm_doc(
+                    "04-albumen", "albumen-ui",
+                    ["| 1 | §1 | Develop tool strip | D01 T13 §5 | [ ] |"],
+                    [_lm_sec(1, "Develop Tool Strip", "**Fidelity:** Albumen Develop tool strip.", _lm_base_design)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Albumen 'tool strip' with D01 T13 §5 passes before albumen.md exists",
+                  any("TODO-01-albumen.md" in m for _, m in _lm_findings()), False)
+
+            # 3) Wrong-app producer dep (Gesso depending on Stilus D01 T13 §3) fails
+            gesso_file = lmtodo / "03-gesso" / "TODO-01-gesso.md"
+            gesso_file.write_text(
+                _lm_doc(
+                    "03-gesso", "gesso-ui",
+                    ["| 1 | §1 | Gesso dialog | D01 T13 §3 | [ ] |"],
+                    [_lm_sec(1, "Gesso Dialog", "**Fidelity:** Gesso Export dialog.", _lm_base_design)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: wrong-app producer dep (D01 T13 §3 on Gesso) fails",
+                  any("TODO-01-gesso.md" in m and "D01 T13 §4" in m for _, m in _lm_findings()), True)
+            gesso_file.unlink()
+
+            # 4) Isolated lifecycle: menu (§1, direct dep) + dialog (§2, transitive dep via §1)
+            #    pass before stilus.md exists, fail BOTH after stilus.md exists, fail wrong-app citation,
+            #    fail when citation present but dep missing, and pass once both cite stilus.md with dep.
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Menu bar | D01 T13 §3 | [ ] |",
+                        "| 2 | §2 | Export dialog | §1 | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Menu Bar", "**Fidelity:** Stilus menu bar.", _lm_base_design),
+                        _lm_sec(2, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _lm_base_design),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: direct + transitive dep pass before stilus.md exists", _lm_findings(), [])
+
+            stilus_map = lmroot / "docs" / "design" / "layout-maps" / "stilus.md"
+            gesso_map = lmroot / "docs" / "design" / "layout-maps" / "gesso.md"
+            stilus_map.write_text("# Stilus Layout Map\n", encoding="utf-8")
+            gesso_map.write_text("# Gesso Layout Map\n", encoding="utf-8")
+            f_after_map = _lm_findings()
+            check("layout-map: creating stilus.md fails BOTH menu (§1) and dialog (§2) lacking citation",
+                  (len(f_after_map), any("§1 " in m for _, m in f_after_map), any("§2 " in m for _, m in f_after_map)),
+                  (2, True, True))
+
+            # Wrong-app map citation (gesso.md on Stilus) still fails
+            _wrong_cite = "**Design:** docs/design/components/Button/README.md, docs/design/layout-maps/gesso.md -- states: all in spec -- themes: all four -- density: both"
+            _right_cite = "**Design:** docs/design/components/Button/README.md, docs/design/layout-maps/stilus.md -- states: all in spec -- themes: all four -- density: both"
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Menu bar | D01 T13 §3 | [ ] |",
+                        "| 2 | §2 | Export dialog | §1 | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Menu Bar", "**Fidelity:** Stilus menu bar.", _wrong_cite),
+                        _lm_sec(2, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _right_cite),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: wrong-app citation (gesso.md on Stilus) fails naming §1",
+                  (len(_lm_findings()), any("§1 " in m and "stilus.md" in m for _, m in _lm_findings())),
+                  (1, True))
+
+            # Citation present but dependency omitted still fails
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Menu bar | -- | [ ] |",
+                        "| 2 | §2 | Export dialog | D01 T13 §3 | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Menu Bar", "**Fidelity:** Stilus menu bar.", _right_cite),
+                        _lm_sec(2, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _right_cite),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: citation without producer dep still fails naming §1",
+                  (len(_lm_findings()), any("§1 " in m and "D01 T13 §3" in m for _, m in _lm_findings())),
+                  (1, True))
+
+            # Both deps and both citations present -> clean!
+            stilus_file.write_text(
+                _lm_doc(
+                    "02-stilus", "stilus-ui",
+                    [
+                        "| 1 | §1 | Menu bar | D01 T13 §3 | [ ] |",
+                        "| 2 | §2 | Export dialog | §1 | [ ] |",
+                    ],
+                    [
+                        _lm_sec(1, "Menu Bar", "**Fidelity:** Stilus menu bar.", _right_cite),
+                        _lm_sec(2, "Export Dialog", "**Fidelity:** Stilus Export dialog.", _right_cite),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: both menu and dialog pass once deps and stilus.md citations are present",
+                  _lm_findings(), [])
+
+            # 5) Later planned app (07-tinctura, producer D07 T01 §3): map creation activates citation requirement
+            tinc_file = lmtodo / "07-tinctura" / "TODO-02-tinctura-ui.md"
+            tinc_file.write_text(
+                _lm_doc(
+                    "07-tinctura", "tinctura-ui",
+                    ["| 1 | §1 | Swatch panel | -- | [ ] |"],
+                    [_lm_sec(1, "Swatch Panel", "**Fidelity:** Tinctura Swatch panel.", _lm_base_design)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Tinctura panel without D07 T01 §3 fails",
+                  any("TODO-02-tinctura-ui.md" in m and "D07 T01 §3" in m for _, m in _lm_findings()), True)
+            tinc_file.write_text(
+                _lm_doc(
+                    "07-tinctura", "tinctura-ui",
+                    ["| 1 | §1 | Swatch panel | D07 T01 §3 | [ ] |"],
+                    [_lm_sec(1, "Swatch Panel", "**Fidelity:** Tinctura Swatch panel.", _lm_base_design)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Tinctura panel with D07 T01 §3 passes before tinctura.md exists",
+                  _lm_findings(), [])
+            (lmroot / "docs" / "design" / "layout-maps" / "tinctura.md").write_text("# Tinctura Layout Map\n", encoding="utf-8")
+            check("layout-map: creating tinctura.md activates Tinctura citation check",
+                  any("TODO-02-tinctura-ui.md" in m and "tinctura.md" in m for _, m in _lm_findings()), True)
+            _tinc_cite = "**Design:** docs/design/components/Button/README.md, docs/design/layout-maps/tinctura.md -- states: all in spec -- themes: all four -- density: both"
+            tinc_file.write_text(
+                _lm_doc(
+                    "07-tinctura", "tinctura-ui",
+                    ["| 1 | §1 | Swatch panel | D07 T01 §3 | [ ] |"],
+                    [_lm_sec(1, "Swatch Panel", "**Fidelity:** Tinctura Swatch panel.", _tinc_cite)],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Tinctura panel passes once tinctura.md is cited", _lm_findings(), [])
+        finally:
+            globals()["_design_baseline_committed_text"] = _real_lm_committed
+            TODO_DIR, PLAN = saved_lm
+            __import__("shutil").rmtree(lmroot, ignore_errors=True)
 
         # --- the proof table and unusable-proof gate (D00 T05 §10) ------------
         pf_root = root / "proof-fixture"
