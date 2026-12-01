@@ -2,32 +2,28 @@
 schema_version: 1
 id: stilus-service-triage
 domain: 02-stilus
-status: blocked
-title: "TODO-02 -- Core Service Triage: Wire, Defer, or Delete"
+status: draft
+title: "TODO-02 -- Stilus Native Skeleton, Service Triage, and Core Vector Services"
 depends_on: []
 track: N2
 ---
 
-# TODO-02 -- Core Service Triage: Wire, Defer, or Delete
+# TODO-02 -- Stilus Native Skeleton, Service Triage, and Core Vector Services
 
-> **Goal:** No Stilus service exists only for its tests. Each of the services the app never calls is wired into a working command, handed to a named later section, or deleted with its tests; there is one SVG render path; and the selection, arrange, boolean, layers, snapping, and keyboard services the 0.1.0 release needs are reachable from the rendered app with undo.
-
-> **Re-plan:** parked until the native re-plan reaches it (docs/plans/2026-10-23-native-replan.md).
+> **Goal:** Stilus exists as a native C++23 executable (`Stilus.exe` under `native/stilus/`) built on `isotone::core`, `isotone::ui`, and Impossible SDK with one composition root, its icon, its F12 debug console, and a complete disposition record for all 31 legacy C# services in `csharp-final`; there is one native vector render path and Suite Card splash; and selection, arrange, boolean path operations, layers, snapping, and one unified keymap are reachable from the rendered app with undo.
 
 > [!IMPORTANT]
-> **Current state (verified 2026-09-26):** `src/Stilus/Bezier.Core/Services/` holds 31 files. 25 of them are referenced by no file in `Bezier.Desktop` (measured by name with `grep -rlw`): AlignmentService, AnimationService, ArtboardManager (used only by `VectorDocument`), AssetLibraryService, CanvasHUDService, CanvasTooltipService, CodeEditorService, CommandPaletteService, ExportDialogService, ExportService, FileOperationsService, ImportService, LayerManager, MicroInteractionService, PathOperationsService, PresetService, SelectionManager, ShortcutManager, SnapManager, SymbolLibraryService, ThemeManager, ToastNotificationService, TransformService, VisualFeedbackService, and `SvgParser.cs` (which holds the `SvgImporter` class the app does use). All but the importer have a test file. Some are placeholders: `PathOperationsService.BooleanOp` returns its first input unchanged ("This will be implemented with SkiaSharp in the Desktop layer"), and the file carries 10 such "Placeholder" or "will be implemented" markers. The Object and Path menus call view-model commands (`AlignLeft`, `Rotate90Cw`, `Union`, and the rest) whose bodies only set `StatusText` (26 such bodies). `SelectTool` keeps its own `_selectedElements` list and never consults `SelectionManager`. Three Desktop services are dead too: `SvgVisualEditor.cs` (the only user of SharpVectors), `SvgCanvasRenderer.cs`, and `SvgOptimizerService.cs`; no `.cs` file uses Svg.Skia. The layers panel is an `ItemsControl` over `Document.Elements` with no reorder, lock, or visibility toggle.
-<!-- claim: count "Placeholder|will be implemented" src/Stilus/Bezier.Core/Services/PathOperationsService.cs = 10 -->
-<!-- claim: count "private readonly List<VectorElement> _selectedElements" src/Stilus/Bezier.Core/Tools/SelectTool.cs = 1 -->
-<!-- claim: absent src/Stilus/Bezier.Desktop/Services/SvgVisualEditor.cs -->
-<!-- claim: count "svgc:SvgViewbox" src/Stilus/Bezier.Desktop/Views/SplashWindow.xaml = 1 -->
-<!-- claim: count "StatusText = \"(Align|Distribute|Rotate|Flip|Union|Subtract|Intersect|Exclude|Simplify|Convert|Group|Ungroup|Bring|Send)" src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 26 -->
-<!-- claim: exists src/Stilus/Bezier.Core/Services/ThemeManager.cs -->
+> **Current state (verified 2026-12-01):** `native/stilus/` does not exist yet; the imported C# Stilus prototype was retired to Git tag `csharp-final` (`D00 T06 §3`), where `src/Stilus/Bezier.Core/Services/` holds 31 legacy service files used as the behavior reference. `resources/icons/stilus/stilus.ico` and `resources/icons/stilus/PNG/stilus_256.png` are generated (`D00 T03 §3`). `docs/dev/stilus/service-triage.md` does not exist yet.
+<!-- claim: absent native/stilus/CMakeLists.txt -->
+<!-- claim: exists resources/icons/stilus/stilus.ico -->
+<!-- claim: exists resources/icons/stilus/PNG/stilus_256.png -->
+<!-- claim: absent docs/dev/stilus/service-triage.md -->
 
 ## Inputs
 
-- [`standards/stilus.md`](../../standards/stilus.md) -- one SVG render path; the document model is the single source of truth; every mutation is a command
-- [`docs/legacy/stilus-roadmap.md`](../../docs/legacy/stilus-roadmap.md) -- where each service came from (its checked items are unverified)
-- `src/Stilus/Isotone.Stilus.Core/Services/` (after `D02 T01 §1`) -- the services triaged here
+- [`standards/stilus.md`](../../standards/stilus.md) -- one native vector render path; the document model is the single source of truth; every mutation is a command
+- [`docs/legacy/stilus-roadmap.md`](../../docs/legacy/stilus-roadmap.md) -- where each legacy service came from (its checked items are unverified)
+- `csharp-final:src/Stilus/Bezier.Core/Services/` (31 files) and `csharp-final:src/Stilus/Bezier.Desktop/Views/DebugWindow.xaml.cs` -- behavior references for the service triage record and the F12 debug console
 - -> XREF: D02 T06 §11 -- owns the deferred symbol and asset library services
 - -> XREF: D02 T06 §12 -- owns the deferred command palette and on-canvas HUD services
 - -> XREF: D02 T06 §14 -- owns the deferred import and export-dialog services
@@ -36,205 +32,201 @@ track: N2
 - -> XREF: D02 T08 §10 -- Pathfinder and the shape builder on §5's booleans; `D02 T08 §12` and `§14` extend §4's align, arrange, and transform commands
 - -> XREF: D02 T10 §4 -- the type sections that register their shortcuts in §8's keymap
 - -> XREF: D02 T16 §3 -- the toolbars, menus, and shortcut sets that read §8's one keymap
-- -> XREF: D00 T03 §3 -- the app icon raster export (the generated `stilus_256.png` §2's Suite card splash shows, and the `stilus_splash_640.png` reference render its capture is compared against)
-- -> XREF: D01 T01 §2 -- moves the Suite card splash §2 builds into `Isotone.UI` for every app
+- -> XREF: D00 T03 §3 -- the app icon raster export (`stilus.ico`, `stilus_256.png`, and `stilus_splash_640.png`)
+- -> XREF: D01 T01 §2 -- moves the Suite card splash §2 builds into `isotone::ui` for every app
 
 ## Outcome
 
-- `docs/dev/stilus/service-triage.md` gives every service in `Isotone.Stilus.Core/Services/` a verdict (wired here, deferred to a named section, or deleted) with its evidence.
-- The delete group is gone with its tests; the deferred group names a live `D02 T06` section each.
-- SharpVectors and Svg.Skia are out of the solution, and one render path remains.
+- `native/stilus/` builds `isotone_stilus_core` and `Stilus.exe` (with `stilus.ico`, `app.json`, one composition root on `isotone::core` and `isotone::ui` over Impossible SDK, `StilusSettings`, and the F12 debug console).
+- `docs/dev/stilus/service-triage.md` reconciles all 31 files in `csharp-final:src/Stilus/Bezier.Core/Services/` to named native owners or explicit retirement reasons, enforced by an automated omission check.
+- One native vector render path (`SvgImporter` + `VectorDocument` + native `isotone::ui`/SDK renderer with CPU fallback) and the native Suite Card splash exist.
 - Selection has one owner (`SelectionManager`), and every tool and command reads it.
-- Arrange, align, distribute, rotate, flip, and the four boolean operations change the document through commands, with undo, from the menus.
+- Arrange, align, distribute, rotate, flip, group, and the four boolean path operations change the document through commands, with undo, from the menus.
 - The layers panel reorders, hides, locks, and renames elements with undo; snapping and one keymap work on the canvas.
 
-**Adjacency:** list=applicable @ D02 T02 §6; document=not-applicable (printing is owned by D02 T13 §2); settings=applicable @ D02 T02 §7; reporting=not-applicable (document info lives in the status strip, D02 T03 §5); notifications=not-applicable (every operation here is instant on a 0.1.0-sized document); permissions=not-applicable (no files are written here); audit=applicable @ D02 T02 §4; exchange=not-applicable (formats are D02 T04's); reverse=applicable @ D02 T02 §4
+**Adjacency:** list=applicable @ D02 T02 §6; document=not-applicable (printing is owned by D02 T13 §2); settings=applicable @ D02 T02 §7; reporting=not-applicable (document info lives in the status strip, D02 T03 §5); notifications=not-applicable (every operation here is instant on a 0.1.0-sized document); permissions=not-applicable (no user documents are written here; the debug console export writes only to a user-chosen path); audit=applicable @ D02 T02 §4; exchange=not-applicable (formats are D02 T04's); reverse=applicable @ D02 T02 §4
 
-**Adjacency rationale:** The layers panel is the list of a document's elements; snapping options are settings; every arrange, align, boolean, and layers action is a command, so it is both logged (audit) and undoable (reverse).
+**Adjacency rationale:** The layers panel is the list of a document's elements (§6); snapping options are settings (§7); every arrange, align, boolean, and layers action is a command, so it is both logged (audit) and undoable (reverse, §4).
 
 ## Implementation Order
 
-| Order | Section | Deliverable                                          | Depends On                 | Status |
-| :---: | :-----: | ---------------------------------------------------- | -------------------------- | :----: |
-|   1   |   §1    | The triage record and the delete group               | D02 T01 §1                 |  [ ]   |
-|   2   |   §2    | One SVG render path                                  | §1, D00 T03 §3             |  [ ]   |
-|   3   |   §3    | Selection has one owner                              | §1, D02 T01 §2             |  [ ]   |
-|   4   |   §4    | Arrange, align, distribute, rotate, and flip         | §3, D02 T03 §2             |  [ ]   |
-|   5   |   §5    | Boolean path operations on SKPath.Op                 | §3, D02 T01 §6             |  [ ]   |
-|   6   |   §6    | The layers panel on LayerManager                     | §3, D02 T03 §2             |  [ ]   |
-|   7   |   §7    | Snapping on SnapManager                              | §3                         |  [ ]   |
-|   8   |   §8    | One keymap on ShortcutManager                        | D02 T03 §2                 |  [ ]   |
+| Order | Section | Deliverable                                                      | Depends On                                        | Status |
+| :---: | :-----: | ---------------------------------------------------------------- | ------------------------------------------------- | :----: |
+|   1   |   §1    | Stilus native skeleton, legacy service triage, and debug console | D00 T07 §4, D00 T03 §3, D01 T02 §1, D01 T02 §2, D01 T28 §1 |  [ ]   |
+|   2   |   §2    | One native vector render path and Suite Card splash              | §1, D00 T03 §3, D01 T24 §1, D01 T25 §3            |  [ ]   |
+|   3   |   §3    | Selection has one owner                                          | §1, §2, D01 T22 §2                                |  [ ]   |
+|   4   |   §4    | Arrange, align, distribute, rotate, and flip                     | §3, D02 T03 §2, D01 T22 §2, D01 T25 §3            |  [ ]   |
+|   5   |   §5    | Boolean path operations on native cubic-Bezier geometry          | §3, D01 T22 §2, D01 T25 §3                        |  [ ]   |
+|   6   |   §6    | The layers panel on LayerManager                                 | §3, D02 T03 §2, D01 T22 §2, D01 T25 §3            |  [ ]   |
+|   7   |   §7    | Snapping on SnapManager                                          | §3, D01 T22 §2, D01 T25 §3                        |  [ ]   |
+|   8   |   §8    | One keymap on ShortcutManager                                    | D00 T07 §4, D02 T03 §2, D01 T22 §2                |  [ ]   |
 
 ---
 
-## 1. The Triage Record and the Delete Group
+## 1. Stilus Native Skeleton, Legacy Service Triage, and Debug Console
 
-Orphan code costs twice: it reads as a feature that exists, and it has to be kept compiling through every migration. The rule for a verdict: **wire** when the 0.1.0 release needs the behavior and the service does it (or can after a fix); **defer** when a roadmap section will need it and the code is sound, naming that section; **delete** when WPF or another owner already does the job, or the service is a placeholder a rewrite would replace anyway. The default verdicts below are this plan's; the section confirms each against the code and records any change with its reason.
+This section is the native successor of `D02 T01 §1` to `§3` (superseded in `D00 T07 §3`) while keeping `D02 T02 §1`'s legacy service triage deliverable intact. It creates `native/stilus/` on `isotone::core`, `isotone::ui`, and Impossible SDK (no direct Win32/COM/DirectX calls), wires Stilus's icon, composition root, logging, `StilusSettings`, and the F12 debug console (behavior read from `csharp-final:src/Stilus/Bezier.Core/Services/DebugLogger.cs` and `DebugWindow.xaml.cs`), and reconciles all 31 legacy C# services in `csharp-final:src/Stilus/Bezier.Core/Services/` with an automated omission check. The full driven draw-rectangle-and-undo console+log proof lives in `D02 T03 §1` where editing and undo commands exist. This is non-feature app-skeleton and triage infrastructure, so it carries no `**Exceed:**` paragraph.
 
-| Service | Default verdict | Why |
-| ------- | --------------- | --- |
-| SelectionManager | wire (§3) | Selection must have one owner; `SelectTool` keeps a private list |
-| AlignmentService, TransformService | wire (§4) | Align, distribute, rotate, and flip are menu commands with stub bodies |
-| PathOperationsService | wire after a rewrite (§5) | Boolean ops are placeholders; `SKPath.Op` does the real work |
-| LayerManager | wire (§6) | The layers panel needs reorder, hide, lock, rename |
-| SnapManager | wire (§7) | Tools need snapping to grid, guides, and objects |
-| ShortcutManager | wire (§8) | One keymap for dispatch and the shortcuts dialog |
-| FileOperationsService | wire (`D02 T04 §5`) | Recent files and autosave drafts |
-| ExportService | wire (`D02 T04 §3`) | Raster and optimized-SVG export |
-| ArtboardManager | keep (used by `VectorDocument`) | Not an orphan |
-| SymbolLibraryService, AssetLibraryService | defer (`D02 T06 §11`) | Symbols and the asset library are roadmap features |
-| CommandPaletteService, CanvasHUDService, PresetService | defer (`D02 T06 §12`) | Palette and HUD are roadmap features |
-| ImportService, ExportDialogService, CodeEditorService | defer (`D02 T06 §14`) | More formats and code export are roadmap features |
-| ThemeManager | delete | The suite theme lives in `Isotone.UI` (`D01 T01 §3`); Catppuccin switching is retired |
-| AnimationService, MicroInteractionService, VisualFeedbackService, CanvasTooltipService | delete | UI effects modeled in a non-UI project; WPF storyboards and tooltips do this in the view |
-| ToastNotificationService | delete | Status feedback goes through the status strip; a toast system, if wanted, is an `Isotone.UI` feature filed through `add-todo` |
+**Fidelity:** Stilus main window skeleton and F12 Debug Console -- `docs/design/components/WindowChrome/README.md`, `docs/design/components/Dialog/README.md`, `docs/design/components/ListTree/README.md`.
+**Design:** docs/design/components/WindowChrome/README.md, docs/design/components/Dialog/README.md, docs/design/components/ListTree/README.md -- states: all in spec -- themes: all four -- density: both
+**Job:** a developer or user launches Stilus natively with its icon, structured log, settings, and live F12 debug console, and can export diagnostic log history cleanly. Consumer: the user, `isotone::core::Log`, and every later Stilus section.
+**Treatment:** `native/stilus/` builds `isotone_stilus_core` and `Stilus.exe` (carrying `stilus.ico`) with one `CompositionRoot`, `StilusSettings` in `native/stilus/`, `CommandRegistry` registration, and the F12 `DebugConsole` window streaming live events from `isotone::core::Log`'s bounded ordered ring buffer with Copy and Export to text file; `docs/dev/stilus/service-triage.md` reconciles all 31 `csharp-final` legacy services. Cheaper substitute that fails the checkpoint: an unbounded log list, a static snapshot that never updates after F12, or an empty triage inventory.
+**Chrome:** consume `isotone::ui` `WindowChrome`, `Dialog`, `ListTree`, and `docs/design/tokens.json` tokens (`design-lint.py` clean).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- proving `Stilus.exe` displays `stilus.ico`, opens the F12 debug console, and exports live log entries needs an interactive desktop
 
-- [ ] Write `docs/dev/stilus/service-triage.md` with one row per file in `src/Stilus/Isotone.Stilus.Core/Services/`: verdict, owner section (a `DNN TNN §N` ref that `python scripts/todo-graph.py resolve` accepts), evidence (the grep or file and line that justified it). Done when: every file in the folder has a row and every owner ref resolves.
-- [ ] Delete `ThemeManager.cs`, `AnimationService.cs`, `MicroInteractionService.cs`, `VisualFeedbackService.cs`, `CanvasTooltipService.cs`, and `ToastNotificationService.cs` with their test files (`ThemeTests.cs`, `FluidMotionTests.cs`, and the matching classes in `UIPolishTests.cs`/`UIPolishPhase4Tests.cs`). Done when: `grep -rn "ThemeManager\|AnimationService\|MicroInteractionService\|VisualFeedbackService\|CanvasTooltipService\|ToastNotificationService" src tests` prints nothing.
-- [ ] Put a one-line `// Deferred to D02 T06 §N (docs/dev/stilus/service-triage.md)` comment at the top of each deferred service. Done when: `grep -l "Deferred to D02 T06" src/Stilus/Isotone.Stilus.Core/Services/*.cs` lists every deferred file.
-- [ ] Commit: `"stilus: triage the orphan services and delete the ones WPF already covers"`
+- [ ] Add `native/stilus/CMakeLists.txt`, `native/stilus/app.json` (in Impossible SDK's `app.json` schema, registered in `native/sdk-programs.txt`), `native/stilus/core/` (`isotone_stilus_core`), and `native/stilus/app/` (`Stilus.exe`) with `resources/icons/stilus/stilus.ico` compiled into `native/stilus/app/stilus.rc` and verified on the launched window. Done when: `cmake --workflow --preset sdk-release` and `x64-release` build `Stilus.exe`, `python scripts/sdk-boundary.py --check` passes on it, and `StilusSkeleton.WindowDisplaysStilusIcon` confirms the icon resource and loaded window icon match `resources/icons/stilus/stilus.ico`.
+- [ ] Add Stilus's single composition root (`native/stilus/app/composition_root.h`/`.cpp`) constructing `AppFolders("Stilus")`, `Log`, `Settings` (with typed `StilusSettings` in `native/stilus/core/stilus_settings.h`, never in `isotone::core`), `SuiteSettings`, and `CommandRegistry` (second real consumer of `D01 T02 §1`), writing a structured Information startup event to `%LOCALAPPDATA%\Rizonesoft\Stilus\logs\stilus-<date>.log`. Done when: `StilusSkeleton.CompositionRootLogsStartupAndPersistsSettings` passes in `native/tests/stilus/`.
+- [ ] Implement the F12 Debug Console (`native/stilus/app/debug_console.h`/`.cpp`) over `isotone::core::Log`'s bounded ordered in-memory buffer (`D01 T27 §1`): toggled by F12, live-updates as new log entries arrive while open, enforces bounded ring-buffer eviction preserving chronological order, and provides Copy and Export to a text file whose contents match the retained buffer and the day's log file. Done when: `DebugConsole.LiveUpdatesWhileOpen`, `DebugConsole.BoundedBufferEvictsOldestInOrder`, and `DebugConsole.ExportMatchesRetainedEntriesAndLogFile` pass.
+- [ ] Write `docs/dev/stilus/service-triage.md` reconciling every one of the 31 files in `csharp-final:src/Stilus/Bezier.Core/Services/`: verdict (`wire`, `defer`, or `retire`), native owner ref (`D<NN> T<NN> §<N>` resolving via `scripts/todo-graph.py resolve`) or explicit retirement reason (e.g. `ThemeManager` retired to `D01 T14 §1`, UI effect services retired to `isotone::ui`), and evidence; add `scripts/tests/test_stilus_service_triage.py` comparing `git ls-tree --name-only csharp-final -- src/Stilus/Bezier.Core/Services/` against `docs/dev/stilus/service-triage.md` so omitting any of the 31 services fails the test. Done when: `python -m unittest scripts/tests/test_stilus_service_triage.py` exits 0 and removing one service row from a scratch copy fails the check naming that file.
+- [ ] Commit: `"stilus: native skeleton, composition root, F12 debug console, and legacy service triage"`
 
-**Test checkpoint:** `dotnet build Isotone.slnx -c Release` exits 0; `dotnet test Isotone.slnx` exits 0 with the count lower by exactly the deleted test methods (quote before and after); every owner ref in the triage record resolves (`python scripts/todo-graph.py resolve '<ref>'` exit code 0 or 4, never 1 or 2). Cheaper substitute that fails: a triage table with no deletions, which leaves every orphan compiling.
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "StilusSkeleton|DebugConsole"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; `python -m unittest scripts/tests/test_stilus_service_triage.py` exits 0 covering all 31 `csharp-final` services; a driven launch of `Stilus.exe` confirms `stilus.ico` is displayed, presses F12, emits live log events while the console is open, exercises overflow eviction, exports the console text, and verifies read-back against retained entries and `%LOCALAPPDATA%\Rizonesoft\Stilus\logs\stilus-<date>.log` with 0 `[ERR]` lines (quoted); `python scripts/sdk-boundary.py --check` exits 0. Cheaper substitute that fails: an unbounded log list, a static snapshot that does not update after F12, or enumerating an empty `native/` directory instead of the 31 `csharp-final` services.
 
-## 2. One SVG Render Path
+## 2. One Native Vector Render Path and Suite Card Splash
 
-Three SVG stacks are referenced and one is used. The live path is `SvgImporter` (in `SvgParser.cs`) building the `VectorDocument`, rendered by `SkiaRenderer`. SharpVectors is used only by `SvgVisualEditor.cs`, which nothing calls; Svg.Skia is referenced and used by nothing.
+Stilus renders every vector document through one native C++23 pipeline: `SvgImporter` parses SVG into `VectorDocument`, and `VectorRenderer` draws it through `isotone::ui` / Impossible SDK `draw` and `gpu` (keeping a CPU path per `D01 T28 §2`). Inkscape is the SVG fidelity oracle (`standards/stilus.md`). Startup shows the native Suite Card splash (`docs/design/components/Splash/README.md`) with `stilus_256.png` at 136 DIP and live status/progress.
 
-**Corrected 2026-09-26:** the SharpVectors evidence was incomplete. Besides `SvgVisualEditor.cs`, `Views/SplashWindow.xaml` uses it (`xmlns:svgc="http://sharpvectors.codeplex.com/svgc/"`, one `svgc:SvgViewbox` drawing `Resources/Icons/Bezier.svg`); a `.cs`-only grep misses it, and removing the package fails the build with `MC3074`. the 2026-09-26 toolchain upgrade (one `build:` commit: .NET 11 RC, SkiaSharp 4, xUnit v3, AwesomeAssertions, Inno Setup 7, package prune) removed Svg.Skia and deleted the unreferenced `SvgVisualEditor.cs`, and kept SharpVectors.Wpf 1.8.6 for the splash. What is left here: replace the splash logo with a render path the suite owns (a `DrawingImage`/`Path` resource converted from `Bezier.svg`, or the PNG already in `Resources/Icons`), then drop SharpVectors. Keeping them costs installer size, a second pinned SkiaSharp consumer (Svg.Skia 4.9.1 is the reason SkiaSharp is held at 3.x), and a false impression of two renderers. **Decision (from this evidence): drop both.** The fidelity oracle for SVG is Inkscape (`standards/stilus.md`), not a second in-app renderer. **Corrected 2026-09-28:** the Svg.Skia and SkiaSharp 3.x hold no longer applies; only SharpVectors remains.
+**Exceed:** Cold splash-to-first-interactive-canvas under 150 ms and smooth 120+ FPS pan/zoom on `native/tests/fixtures/stilus/svg/bezier-sample.svg` with zero managed runtime startup overhead (beating Illustrator's multi-second cold launch on the reference machine, measured on the `D00 T04 §2` benchmark harness).
 
-**Corrected 2026-09-27:** the Stilus icon is now the operator's Direction C design (`resources/icons/README.md`), and `D00 T03 §3` generates its PNGs, including `resources/icons/stilus/PNG/stilus_256.png`. The splash is now the Suite card (operator decision 2026-09-27): `resources/icons/stilus/stilus-splash.svg` is its 640 by 360 reference design and a marketing image, rendered by `D00 T03 §3` as `PNG/stilus_splash_640.png`, `_960.png`, and `_1280.png`; the window itself is built in XAML to `docs/design/components/Splash/README.md`. So the SharpVectors logo is not swapped for another picture: the splash is rebuilt as the Suite card, with `stilus_256.png` at 136 px as its only image and live name, role, version, status text, progress, and the Stilus-accent `BorderGlowAnimator` (the one already in `Helpers/BorderGlowAnimator.cs`). This said: the replacement takes the generated neon splash art `PNG/stilus_splash_256.png` (or `_512.png`) and the capture then differs from the baseline only in the logo. `D01 T01 §2` later moves this card into `Isotone.UI`.
+**Fidelity:** Stilus Suite Card splash -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/splash/.
+**Design:** docs/design/components/Splash/README.md -- states: all in spec -- themes: all four -- density: both
+**Job:** a designer opens Stilus cleanly into a responsive vector canvas with one authoritative SVG render path. Consumer: the user, `SvgImporter`, and every vector tool.
+**Treatment:** `VectorDocument`, `SvgImporter` (bounds-checked cursor with `stilus_svg` fuzz target), `VectorRenderer` over Impossible SDK `draw`/`gpu` + CPU fallback, and the native Suite Card splash (640 by 360 DIP, radius 8, `accent-stilus` halo, `stilus_256.png` at 136 DIP, live status and 340 by 3 DIP progress bar, 200 ms fade on main-window ready). Cheaper substitute that fails the checkpoint: a second SVG renderer or an unfuzzed SVG parser.
+**Chrome:** consume `isotone::ui` tokens (`docs/design/tokens.json`), `stilus_256.png` (`D00 T03 §3`), and Impossible SDK `draw`/`gpu`. `D01 T01 §2` later moves the Suite Card splash into `isotone::ui`.
 
-**Requires:** display-session -- the Suite card splash capture compared against its reference render needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- comparing the rendered Suite Card splash golden and benchmarking interactive frames needs an interactive desktop
 
-- [ ] Rebuild `Views/SplashWindow.xaml` as the Suite card to `docs/design/components/Splash/README.md`: 640 by 360 card with radius 8, the `accent-stilus` halo, `stilus_256.png` from `D00 T03 §3` (linked as a `Resource`) at 136 px in place of the `svgc:SvgViewbox`, name, role ("Vector editor"), "Isotone Graphics Suite · Version <informational version>", the status line the startup already sets, a 340 by 3 px progress bar in `accent-stilus` that the startup steps advance, the copyright line, the spectrum band wave, and the existing glow recoloured to `accent-stilus`; the splash closes when the main window is ready with a 200 ms fade and no minimum display time (**Corrected 2026-09-27:** said replace the logo with a XAML vector resource or a scaled PNG at 80 by 80). Done when: `grep -rn -i sharpvectors src` prints nothing and startup shows the card with a live status and progress.
-- [ ] Capture the running splash at 100 percent into `docs/captures/stilus/splash/after-suite-card-100.png` and compare it against `resources/icons/stilus/PNG/stilus_splash_640.png`. Done when: a side-by-side of the pair is committed beside the capture and the pair differs only in the live status text and progress fill width (the commit body names any other difference).
-- [ ] Delete `SvgCanvasRenderer.cs` and `SvgOptimizerService.cs` (**Corrected 2026-09-26:** `SvgVisualEditor.cs` was already deleted out of band) (confirm with `grep -rlw` that nothing references each first; if `ExportService` needs optimization, it keeps its own `ExportSvgOptimized`). Done when: the two files are gone and the build is green (**Corrected 2026-09-28:** said three).
-- [ ] Remove `SharpVectors.Wpf` from `Isotone.Stilus.Desktop.csproj` and `Directory.Packages.props`, and its row from `docs/dev/build.md` (**Corrected 2026-09-26:** Svg.Skia was already removed out of band). Done when: `grep -rn "SharpVectors\|Svg.Skia" src Directory.Packages.props` prints nothing.
-- [ ] Record the decision in `docs/dev/decisions.md` (evidence: the greps; cost of change: re-adding a package if a second renderer is ever wanted for comparison tests). Done when: the entry exists.
-- [ ] Rename `SvgParser.cs` to `SvgImporter.cs` so the file matches its class. Done when: `git log --follow` on the new name shows the history.
-- [ ] Commit: `"stilus: one SVG render path; drop SharpVectors and Svg.Skia"`
+- [ ] Add `isotone::stilus::VectorDocument` and `isotone::stilus::SvgImporter` in `native/stilus/core/vector_document.h` and `svg_importer.h`/`.cpp` with bounds-checked input parsing and `isotone_add_fuzz_target(stilus_svg ...)` plus committed `native/tests/fuzz/stilus_svg/corpus/` and `regressions/`. Done when: `SvgImporter.ParsesCorePrimitivesAndTransforms` and `fuzz.stilus_svg` pass in `x64-debug`, `x64-asan`, and `x64-fuzz-msvc`.
+- [ ] Add `isotone::stilus::VectorRenderer` in `native/stilus/core/vector_renderer.h`/`.cpp` over Impossible SDK `draw` and `gpu` (with CPU path per `D01 T28 §2`) and a Google Benchmark target `StilusRender.ColdStartAndPanZoom` proving the Exceed budget (cold ready < 150 ms, pan/zoom >= 120 FPS on `bezier-sample.svg`). Done when: `VectorRenderer.GpuAndCpuPathsMatchWithinOneChannel` and `StilusRender.ColdStartAndPanZoom` pass.
+- [ ] Build the native Suite Card splash (`native/stilus/app/splash_window.h`/`.cpp`) to `docs/design/components/Splash/README.md` using `resources/icons/stilus/PNG/stilus_256.png` and `docs/design/tokens.json` tokens (zero raw literals, `design-lint.py` clean). Done when: the splash renders within ±1 DIP of `docs/design/components/Splash/README.md`, matches `stilus_splash_640.png` apart from live status/progress, and passes the WARP golden render comparison (`D01 T25 §3`).
+- [ ] Record the single native vector render path decision in `docs/dev/decisions.md` (Inkscape as SVG fidelity oracle). Done when: the decision entry exists.
+- [ ] Commit: `"stilus: one native vector render path and Suite Card splash"`
 
-**Test checkpoint:** `dotnet build Isotone.slnx -c Release` exits 0; `dotnet test Isotone.slnx` exits 0 with the same count; the Stilus splash capture matches `stilus_splash_640.png` apart from the status text and progress; `pwsh scripts/publish.ps1 -App Stilus` output contains no `SharpVectors*.dll` or `Svg*.dll` (quote the `Get-ChildItem` result) and is smaller than before (quote both sizes). Cheaper substitute that fails: removing the package references and leaving `SvgVisualEditor.cs` excluded from compilation.
+**Test checkpoint:** Unit test, input safety, fuzzing, golden render, and benchmark: `ctest --preset x64-release -R "SvgImporter|VectorRenderer|fuzz.stilus_svg"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; `StilusRender.ColdStartAndPanZoom` meets its < 150 ms cold-start and >= 120 FPS budgets (quoted); WARP golden render of the Suite Card splash matches `docs/captures/golden/stilus/splash/` (`D01 T25 §3`); `python scripts/design-lint.py --baseline docs/design/.lint-baseline.json` reports `0 new`. Cheaper substitute that fails: skipping the CPU path or leaving `SvgImporter` unfuzzed.
 
 ## 3. Selection Has One Owner
 
-`SelectTool` holds the selection in a private list, so nothing else (the layers panel, the arrange commands, the properties panel, clipboard) can read or set it without going through the tool. `SelectionManager` exists for this and is unused. The selection becomes a document-scoped service every consumer reads.
+Every tool, panel, command, and clipboard operation reads and writes one document-scoped `isotone::stilus::SelectionManager` (`native/stilus/core/selection_manager.h`), eliminating private tool selection lists.
 
-- [ ] Register `SelectionManager` in `AddStilusServices` (singleton for now; per-document with tabs, `D02 T06 §7`). Done when: `ServiceRegistrationTests` resolves it.
-- [ ] `SelectTool` reads and writes `SelectionManager` instead of `_selectedElements`; its `SelectionChanged` event is replaced by the manager's. Done when: the private list is gone and `SelectTool` tests pass against the manager.
-- [ ] The view model's selection-dependent state (the properties panel, `CanExecute` of commands that need a selection) reads `SelectionManager`. Done when: selecting and deselecting on the canvas enables and disables Object, Group (log line quoted from a driven run).
-- [ ] Deleting an element through undo or a command removes it from the selection. Done when: `SelectionManagerTests.RemovedElement_LeavesSelection` passes.
+**Exceed:** Spatial-index-backed hit-testing and zero-allocation selection snapshots sustain sub-1 ms click-select and marquee-select on 50,000 objects (beating Illustrator's selection lag on dense vector artboards, proved by `SelectionManager.FiftyThousandObjectsSelectUnderOneMs`).
+
+**Fidelity:** no surface of its own (core selection service wired into `SelectTool` and `CommandRegistry`).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- the driven canvas run proving selection enables `Object > Group` needs an interactive desktop
+
+- [ ] Add `isotone::stilus::SelectionManager` in `native/stilus/core/selection_manager.h`/`.cpp` with a spatial R-tree index for hit-testing, immutable selection snapshots, change observers, and automatic removal of deleted elements (via command or undo). Done when: `SelectionManager.RemovedElementLeavesSelection` and `SelectionManager.FiftyThousandObjectsSelectUnderOneMs` pass.
+- [ ] Implement `isotone::stilus::SelectTool` (`native/stilus/core/tools/select_tool.h`/`.cpp`) reading and writing `SelectionManager` directly with no private selection list, and bind `CommandRegistry` `can_execute` predicates (such as `object.group`) to `SelectionManager`. Done when: `SelectTool.UsesSelectionManagerExclusively` passes and selecting/deselecting a rectangle on the canvas enables/disables `Object > Group` via `D01 T22 §2`'s driven-input runner.
 - [ ] Commit: `"stilus: one selection owner every tool and command reads"`
 
-**Requires:** display-session -- the driven canvas run proving selection enables the Object menu needs an interactive desktop
-
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `SelectionManagerTests` and the `SelectTool` tests reporting; `grep -n "_selectedElements" src/Stilus/Isotone.Stilus.Core/Tools/SelectTool.cs` prints nothing; a driven run selects a rectangle and the Object, Group item becomes enabled. Cheaper substitute that fails: `SelectionManager` mirroring the tool's list, which leaves two sources of truth.
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "SelectionManager|SelectTool"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `SelectionManager.FiftyThousandObjectsSelectUnderOneMs` (timing quoted); a driven run via `D01 T22 §2` selects and deselects a rectangle on the canvas and verifies `Object > Group` enables and disables with structured log lines quoted. Cheaper substitute that fails: mirroring a tool's private list into `SelectionManager`, which leaves two sources of truth.
 
 ## 4. Arrange, Align, Distribute, Rotate, and Flip
 
-The Object menu lists nineteen commands; their bodies set status text and do nothing. `AlignmentService` and `TransformService` compute the geometry, and `ReorderCommand`, `MoveCommand`, and `RotateCommand` exist. This section connects them, one command per action so each is one undo step and one log line.
+All nineteen Object menu commands (`AlignLeft/Center/Right/Top/Middle/Bottom`, `DistributeHorizontally/Vertically`, `BringToFront/Forward`, `SendBackward/ToBack`, `Rotate90Cw/90Ccw/180`, `FlipHorizontal/Vertical`, `Group/Ungroup`) run through `AlignmentService`, `TransformService`, `CommandRegistry`, and `isotone::core::UndoHistory` (`CompositeCommand`), each producing one undo step and one structured audit log line.
 
-**Fidelity:** Stilus main window, Object menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu order, wording, and shortcuts unchanged; commands that need a selection are disabled without one.
+**Exceed:** Live non-destructive hover preview of align/distribute target outlines on the canvas before clicking a command, plus sub-1 ms batch transform of 10,000 selected objects in a single undoable composite command (proved by `ArrangeCommand.BatchTenThousandObjectsUnderOneMs`).
+
+**Fidelity:** Stilus main window, Object menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu order, wording, and shortcuts follow `docs/design/layout-maps/stilus.md`; commands that need a selection are disabled without one.
 **Design:** docs/design/components/Menu/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, Object menu -- docs/captures/stilus/main-window/. Menu order, wording, and shortcuts unchanged; commands that need a selection are disabled without one. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can align, distribute, reorder, rotate, and flip selected objects and undo each. Consumer: the document, the canvas, and the history panel.
-**Treatment:** each menu command runs a `CompositeCommand` built from the service's computed deltas, recorded as one history entry named after the action ("Align Left", "Flip Horizontal"). Cheaper substitute that fails the checkpoint: mutating element coordinates directly, which leaves nothing to undo.
-**Chrome:** consume the existing menu, the shared history, and `SelectionManager`. Do not add a second alignment surface.
+**Job:** a designer can align, distribute, reorder, rotate, flip, group, and ungroup selected objects and undo each in one step. Consumer: the document, the canvas, and the history panel.
+**Treatment:** each Object menu command builds a `CompositeCommand` from `AlignmentService` / `TransformService`, executes it through `UndoHistory` as one named entry ("Align Left", "Flip Horizontal", etc.), and logs one structured Information event; hovering an align/distribute command renders a token-styled preview overlay without mutating the document. Cheaper substitute that fails the checkpoint: mutating element coordinates directly without undo.
+**Chrome:** consume `isotone::ui` menus, `CommandRegistry`, `UndoHistory`, and `SelectionManager`. Do not add a second alignment surface.
 
-**Requires:** display-session -- driving the Object menu on the canvas needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving the Object menu on the canvas and checking goldens needs an interactive desktop
 
-- [ ] Add `CompositeCommand` (a named list of commands executed and undone as one) to `Isotone.Stilus.Core/Commands/` if the history lacks one. Done when: `CompositeCommandTests` prove undo reverses in reverse order.
-- [ ] Wire `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom` to `AlignmentService`, aligning to the selection bounds (to the artboard when one element is selected). Done when: `ArrangeCommandTests` cover each with two elements.
-- [ ] Wire `DistributeHorizontally` and `DistributeVertically` (centers, three or more elements; disabled with fewer). Done when: tests cover three elements and the disabled state.
-- [ ] Wire `BringToFront`, `BringForward`, `SendBackward`, `SendToBack` through `ReorderCommand`. Done when: tests assert the resulting z-order.
-- [ ] Wire `Rotate90Cw`, `Rotate90Ccw`, `Rotate180`, `FlipHorizontal`, `FlipVertical` through `TransformService` about the selection center. Done when: tests assert the transformed bounds and that undo restores the original matrix exactly.
-- [ ] Wire `Group` and `Ungroup` through `GroupCommand`/`UngroupCommand` (they exist and are tested). Done when: the menu items group and ungroup the selection with undo.
-- [ ] Each command logs one Information line (`{Action} applied to {Count} element(s)`). Done when: a test logger asserts it for one command.
+- [ ] Add `AlignmentService` and `TransformService` in `native/stilus/core/services/alignment_service.h` and `transform_service.h`, wiring all 19 commands (`Align*`, `Distribute*`, `Bring*`, `Send*`, `Rotate*`, `Flip*`, `Group`, `Ungroup`) through `CommandRegistry` and `CompositeCommand`, each logging `{action} applied to {count} element(s)`. Done when: `ArrangeCommand.AllNineteenCommandsExecuteUndoAndLog` and `ArrangeCommand.BatchTenThousandObjectsUnderOneMs` pass.
+- [ ] Add live hover preview overlay for align and distribute menu items using `guide-smart` token geometry without mutating the document. Done when: `ArrangeCommand.HoverPreviewDoesNotMutateDocument` passes and the golden render matches `docs/captures/golden/stilus/main-window/`.
 - [ ] Commit: `"stilus: wire arrange, align, distribute, rotate, flip, and group with undo"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `ArrangeCommandTests` and `CompositeCommandTests` reporting; a driven run of each menu item on a three-rectangle document followed by Ctrl+Z restores the original (log lines for apply and undo quoted; capture `docs/captures/stilus/main-window/arrange-100.png` of the aligned result). Cheaper substitute that fails: status text that says "Aligned", which the undo check exposes.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "ArrangeCommand"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `BatchTenThousandObjectsUnderOneMs` (quoted); a driven run via `D01 T22 §2` exercises each of the 19 Object menu items on a three-rectangle document followed by Ctrl+Z and asserts exact restoration of pre-edit geometry (log lines quoted); WARP golden render matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: stub commands that set status text without mutating or recording undo.
 
-## 5. Boolean Path Operations on SKPath.Op
+## 5. Boolean Path Operations on Native Cubic-Bezier Geometry
 
-The Path menu's Union, Subtract, Intersect, and Exclude reach a service that returns its first input unchanged. SkiaSharp's `SKPath.Op` implements path booleans and `SKPath.Simplify` normalizes the result; the service is rewritten on them and wired with undo. It runs after SkiaSharp 4 (`D02 T01 §6`) so it is written once against the final API.
+Path menu's Union, Subtract, Intersect, and Exclude operate directly on exact cubic-Bezier paths in C++23 (`isotone::stilus::PathOperationsService`), registered in `CommandRegistry` with undo.
 
-**Fidelity:** Stilus main window, Path menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu wording unchanged; each operation disabled unless two or more path-convertible elements are selected.
+**Exceed:** Analytic cubic-Bezier planar boolean engine that preserves native cubic curves without destructive polygon flattening (keeping node counts minimal and matching exact analytic areas within 1e-4, beating flatten-then-boolean engines on curve smoothness and editability, proved by `PathOperations.PreservesCubicCurvesWithoutPolygonBloat`).
+
+**Fidelity:** Stilus main window, Path menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Each boolean operation is disabled unless two or more path-convertible elements are selected.
 **Design:** docs/design/components/Menu/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, Path menu -- docs/captures/stilus/main-window/. Menu wording unchanged; each operation disabled unless two or more path-convertible elements are selected. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can combine selected shapes into one path with union, subtract, intersect, or exclude, and undo it. Consumer: the document and the SVG writer.
-**Treatment:** convert each selected element to an `SKPath` in document coordinates (rect, ellipse, circle, line, polygon, polyline, path), fold with `SKPath.Op` in z-order (subtract: bottom minus the rest), replace the inputs with one `SvgPath` carrying the bottom element's fill and stroke, as one history entry. Cheaper substitute that fails the checkpoint: grouping the inputs and calling it a union.
-**Chrome:** consume the existing Path menu, `SelectionManager`, and the history. Do not add a Pathfinder panel in this section (the Pathfinder panel is owned by D02 T08 §10, and the appearance work by D02 T09 §14).
+**Job:** a designer can combine selected shapes into one clean editable path with union, subtract, intersect, or exclude, and undo it. Consumer: the document and the SVG writer.
+**Treatment:** `ElementToPathConverter` converts each selected element in document coordinates (rect, ellipse, circle, line, polygon, polyline, path) to cubic-Bezier contours, folds them with `PathOperationsService` in z-order (subtract: bottom minus rest), and replaces inputs with one `SvgPath` carrying the bottom element's fill and stroke as one `UndoHistory` command; `Simplify` and `StrokeToPath` stay disabled with `Planned: D02 T06 §2`. Cheaper substitute that fails the checkpoint: grouping inputs or flattening curves into dense polylines.
+**Chrome:** consume `isotone::ui` Path menu, `CommandRegistry`, `SelectionManager`, and `UndoHistory`. Do not add a Pathfinder panel here (`D02 T08 §10` owns Pathfinder).
 
-**Requires:** display-session -- driving the Path menu on the canvas needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving the Path menu and checking goldens needs an interactive desktop
 
-- [ ] Add `SkiaSharp` to `Isotone.Stilus.Core` (non-UI, allowed by `standards/stilus.md`) and rewrite `PathOperationsService.BooleanOp` and `BooleanOpMultiple` on `SKPath.Op`, normalizing each result with `SKPath.Simplify`; leave `Simplify(pathData, tolerance)` and the other placeholders to their owners (**Corrected 2026-09-28:** `SKPath.Simplify` removes overlaps and is not the tolerance-based node reduction `D02 T06 §2` owns, and the offset, stroke-to-path, text-to-path, reverse, bounds, contains, split, and flatten placeholders belong to `D02 T06 §2`, `D02 T06 §3`, and `D02 T08 §7`). Done when: the two boolean methods carry no placeholder comment and `grep -c "Placeholder\|will be implemented" src/Stilus/Isotone.Stilus.Core/Services/PathOperationsService.cs` prints 8.
-- [ ] Add `ElementToPathConverter` (each element type to `SKPath`, applying its transform). Done when: tests round-trip each element type's bounds.
-- [ ] `PathOperationsTests` assert known results: two overlapping 10 by 10 squares offset by 5 give union area 175, intersect 25, subtract 75, exclude 150 (area measured by flattening). Done when: the four tests pass and fail against the old placeholder.
-- [ ] Wire `Union`, `Subtract`, `Intersect`, `Exclude` in the view model as one command each; `Simplify` and `StrokeToPath` stay disabled with a tooltip naming `D02 T06 §2`. Done when: the menu items work on a driven run and the two disabled items show their owner.
-- [ ] Commit: `"stilus: real boolean path operations on SKPath.Op with undo"`
+- [ ] Implement `ElementToPathConverter` and `PathOperationsService` (`Union`, `Subtract`, `Intersect`, `Exclude`) in `native/stilus/core/services/path_operations_service.h`/`.cpp` (if a GPL-3.0-compatible third-party C++ library is used, register it in `docs/dev/native-libraries.md` and pass `native-deps-lint.py` and `check-native-advisories.py`; otherwise build in-house with exact cubic-Bezier subdivision/clipping). Done when: `PathOperations.ExactAreasForOverlappingSquares` (two 10x10 squares offset by 5: union 175, intersect 25, subtract 75, exclude 150) and `PathOperations.PreservesCubicCurvesWithoutPolygonBloat` pass.
+- [ ] Wire `Union`, `Subtract`, `Intersect`, and `Exclude` through `CommandRegistry` with undo; mark `Simplify` and `StrokeToPath` `Planned: D02 T06 §2`. Done when: a driven run via `D01 T22 §2` unions two overlapping rectangles, saves, reopens, asserts one `<path>` with exact union bounds, and Ctrl+Z restores both rectangles.
+- [ ] Commit: `"stilus: native cubic-Bezier boolean path operations with undo"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `PathOperationsTests` reporting the four area results; a driven run unions two overlapping rectangles, saves, reopens, and the file holds one `<path>` whose bounds equal the union's (quote the saved element); Ctrl+Z restores both rectangles. Cheaper substitute that fails: returning the first path, which the area tests catch.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "PathOperations"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with all four area proofs and the cubic-curve preservation proof passing; driven run via `D01 T22 §2` unions two rectangles, saves/reopens, and undoes (saved `<path>` quoted); WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: returning the first path or flattening ellipses into hundreds of line segments.
 
 ## 6. The Layers Panel on LayerManager
 
-The panel lists `Document.Elements` with an eye icon and a name, and does nothing else. A designer needs to find, reorder, hide, lock, and rename elements without hunting on the canvas. `LayerManager` holds the operations; this section wires them and makes the panel a real list.
+A native `isotone::ui` Layers panel backed by `isotone::stilus::LayerManager` giving find, z-order drag reorder, visibility toggle, lock toggle, inline rename (double-click or F2), two-way selection sync with `SelectionManager`, and full keyboard and UI Automation accessibility.
 
-**Fidelity:** Stilus main window, layers panel -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Panel position and header follow the Panel spec and row height the Layers row spec; rows gain the controls below.
+**Exceed:** Virtualized native list sustaining 60+ FPS scrolling and instant incremental search/filter across 10,000+ layers with zero UI-thread stall, plus single-drag eye/lock scrub-toggling across adjacent rows (proved by `LayersPanel.TenThousandLayersScrollAndFilterWithinFrameBudget`).
+
+**Fidelity:** Stilus main window, layers panel -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Panel position, header, and row geometry follow `Panel` and `LayersRow` specs and `docs/design/layout-maps/stilus.md`.
 **Design:** docs/design/components/Panel/README.md, docs/design/components/LayersRow/README.md, docs/design/components/ListTree/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, layers panel -- docs/captures/stilus/main-window/. Panel position, header, and row height unchanged; rows gain the controls below. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can find any element by name, select it, reorder it by drag, hide or lock it, and rename it, each undoable. Consumer: the document, `SelectionManager`, and the canvas.
-**Treatment:** a `ListBox` bound to a `LayersPanelViewModel` over the document's elements in z-order (top first), with a visibility toggle, a lock toggle, inline rename on double-click or F2, drag-to-reorder, and two-way selection sync with the canvas; each change is a command. Cheaper substitute that fails the checkpoint: toggles that set `IsVisible` directly, which nothing can undo.
-**Chrome:** consume `Isotone.UI` icons (`Eye`, `EyeOff`, `LockClosed`, `LockOpen`) through the shared catalog and the theme resources. Do not add a second tree control for groups in this section (nested groups show as one row with the group name; expanding them is `D02 T06 §7`).
+**Job:** a designer can find, select, reorder, hide, lock, and rename any element in the Layers panel, with every mutation undoable. Consumer: the document, `SelectionManager`, and the canvas.
+**Treatment:** `LayerManager` (`native/stilus/core/services/layer_manager.h`) and virtualized `LayersPanel` (`native/stilus/app/panels/layers_panel.h`/`.cpp`) exposing rows in z-order (top first) with visibility/lock scrub-toggles, inline rename (double-click/F2), drag reorder, filter box, empty state ("No elements yet. Draw a shape to start."), and two-way `SelectionManager` sync; every mutation records an `UndoHistory` command. Cheaper substitute that fails the checkpoint: mutating visibility/lock flags directly without undo.
+**Chrome:** consume `isotone::ui` `Panel`, `LayersRow`, `ListTree`, shared icons (`Eye`, `EyeOff`, `LockClosed`, `LockOpen`), and theme tokens. Do not add a second tree control for nested groups (`D02 T06 §7` owns group expansion).
 
-**Requires:** display-session -- driving the layers panel needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving the Layers panel and verifying goldens needs an interactive desktop
 
-- [ ] Add `LayersPanelViewModel` in `Isotone.Stilus.Desktop/ViewModels/` exposing rows (name, visible, locked, selected) in z-order and commands for toggle visibility, toggle lock, rename, and move. Done when: `LayersPanelViewModelTests` cover each command and undo.
-- [ ] Route each change through `LayerManager` and a history command (`PropertyChangeCommand` for visibility, lock, and name; `ReorderCommand` for moves). Done when: each action is one history entry with its own description.
-- [ ] Replace the panel's `ItemsControl` in `MainWindowView.xaml` with the `ListBox`, the toggles, inline rename, and drag reorder, with tooltips and automation names on the toggles. Done when: every row control is keyboard reachable (Tab into the list, arrows between rows, Space toggles visibility, F2 renames).
-- [ ] Selection syncs both ways with `SelectionManager`; locked elements cannot be selected on the canvas; hidden elements are not rendered or hit-tested. Done when: tests cover lock and hide behavior in the hit-tester.
-- [ ] An empty document shows "No elements yet. Draw a shape to start." in the panel. Done when: the empty state renders on a new document.
-- [ ] Update the Stilus user guide page for the layers panel (`docs/user/stilus/`) in the same commit. Done when: the page describes every control.
-- [ ] Commit: `"stilus: a working layers panel with reorder, hide, lock, and rename"`
+- [ ] Add `LayerManager` and `LayersPanel` in `native/stilus/` with undoable visibility, lock, rename, and reorder commands, drag-scrub eye/lock toggling, incremental filter, empty state, and full keyboard/UIA access (Tab, arrow keys, Space toggles visibility, F2 renames). Done when: `LayersPanel.CommandsUndoAndSyncSelection` and `LayersPanel.TenThousandLayersScrollAndFilterWithinFrameBudget` pass.
+- [ ] Enforce locked elements cannot be selected on canvas and hidden elements are neither rendered nor hit-tested. Done when: `LayersPanel.HiddenAndLockedHitTestRules` passes.
+- [ ] Update `docs/user/stilus/` with the Layers panel controls and shortcuts. Done when: the user guide page documents every control.
+- [ ] Commit: `"stilus: native virtualized layers panel with reorder, hide, lock, and rename"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `LayersPanelViewModelTests` reporting; a driven run renames, hides, locks, and drags a row, then undoes all four in order (log lines quoted); capture `docs/captures/stilus/main-window/layers-100.png` committed. Cheaper substitute that fails: the existing read-only list with toggles bound one way.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "LayersPanel"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; driven run via `D01 T22 §2` renames, hides, locks, and drags a row then undoes all four in order (log lines quoted); WARP golden render matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`); `design-lint.py` reports `0 new`. Cheaper substitute that fails: an unvirtualized list or one-way toggles without undo.
 
 ## 7. Snapping on SnapManager
 
-Precise work needs snapping: to the grid, to guides, and to other objects' edges and centers. `SnapManager` computes candidates and is unused; one of its paths is marked as a simplification. This section wires it into the select and shape tools behind View menu toggles, each a setting.
+Precise drawing and layout need snapping to grid, guides, and other objects' edges and centers, with screen-space tolerance persisted in `StilusSettings` and visual hints drawn in the `guide-smart` design token.
 
-**Fidelity:** Stilus main window, View menu and canvas -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Snap toggles appear under View, Snap To in the order grid, guides, objects.
+**Exceed:** R-tree spatial candidate index keeping per-frame snap lookup under 0.2 ms across 10,000 objects, paired with live distance/alignment dimension badges in token-compliant `guide-smart` callouts (proved by `SnapManager.TenThousandObjectsLookupUnder200Us`).
+
+**Fidelity:** Stilus main window, View menu and canvas -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Snap toggles appear under `View > Snap To` in map order.
 **Design:** docs/design/components/Menu/README.md, docs/design/components/Canvas/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, View menu and canvas -- docs/captures/stilus/main-window/. Snap toggles appear under View, Snap To in the order grid, guides, objects. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can drop and drag shapes onto the grid, guides, and other objects' edges and centers, with a visible hint. Consumer: the select, rectangle, ellipse, line, and pen tools.
-**Treatment:** during a drag, the active tool asks `SnapManager` for the nearest candidate within a screen-space tolerance (6 px, a setting), moves to it, and draws a thin guide line on the overlay; holding Ctrl while dragging suppresses snapping for that drag. Cheaper substitute that fails the checkpoint: rounding coordinates to the grid, which ignores objects and guides.
-**Chrome:** consume the canvas overlay layer and the `guide-smart` canvas token for hints (**Corrected 2026-09-27:** said the theme's accent brush; the app accent is identity only, per `standards/ui.md`). Do not draw hints with a hardcoded color.
+**Job:** a designer can drop and drag shapes onto grid, guides, and objects' edges/centers with visible snap hints and Ctrl suppression. Consumer: select, rectangle, ellipse, line, and pen tools.
+**Treatment:** `SnapManager` (`native/stilus/core/services/snap_manager.h`) queried during tool drags within `stilus.snap.tolerance_px` (default 6 DIP); draws smart-guide lines and distance badges on the canvas overlay using the `guide-smart` token; Ctrl suppresses snapping for that drag. Cheaper substitute that fails the checkpoint: grid rounding only, ignoring guides and objects.
+**Chrome:** consume the canvas overlay layer and `guide-smart` token (`docs/design/tokens.json`). Never hardcode a color.
 
-**Requires:** display-session -- dragging with snapping on the canvas needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- dragging with snapping on the canvas and checking goldens needs an interactive desktop
 
-- [ ] Finish the simplified path in `SnapManager` (the one marker it carries) and extend `SnapManagerTests` for grid, guide, edge, and center candidates and the tolerance (**Corrected 2026-09-28:** the class exists). Done when: the tests pass and the marker is gone.
-- [ ] Call `SnapManager` from `SelectTool` moves and resizes and from the rectangle, ellipse, line, and pen tools. Done when: each tool's tests include one snapped drag.
-- [ ] Add View, Snap To, Grid, Guides, Objects toggles persisted through the settings store (`Stilus.Snap.Grid`, `Stilus.Snap.Guides`, `Stilus.Snap.Objects`, `Stilus.Snap.TolerancePx`) with a log line per change. Done when: toggles survive a restart (settings readback quoted).
-- [ ] Draw the snap hint on the canvas overlay using the `guide-smart` token (**Corrected 2026-09-27:** said the theme accent). Done when: a capture shows the hint.
-- [ ] Commit: `"stilus: snapping to grid, guides, and objects"`
+- [ ] Add `isotone::stilus::SnapManager` with R-tree candidate indexing for grid, guides, edges, and centers, wiring it into `SelectTool` (move/resize) and the rectangle, ellipse, line, and pen tools, plus `View > Snap To` toggles persisted via `StilusSettings` (`stilus.snap.grid`, `stilus.snap.guides`, `stilus.snap.objects`, `stilus.snap.tolerance_px`) with audit logging. Done when: `SnapManager.GridGuideEdgeCenterAndTolerance`, `SnapManager.CtrlSuppressesSnap`, and `SnapManager.TenThousandObjectsLookupUnder200Us` pass.
+- [ ] Render snap lines and distance badges on the canvas overlay using the `guide-smart` token (`design-lint.py` clean). Done when: the WARP golden render matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`).
+- [ ] Commit: `"stilus: spatial-indexed snapping to grid, guides, and objects"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `SnapManagerTests` reporting; a driven run drags a rectangle to within 4 px of another's edge and the saved file shows the edges equal; turning Objects off in the View menu and repeating leaves them 4 px apart; `settings.json` shows the toggle (quoted). Cheaper substitute that fails: grid rounding only.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "SnapManager"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `TenThousandObjectsLookupUnder200Us` (quoted); driven run via `D01 T22 §2` drags a rectangle within 4 DIP of another's edge and verifies equal saved edges, then toggles Objects off and verifies they stay 4 DIP apart with settings read-back quoted; WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: grid rounding only.
 
 ## 8. One Keymap on ShortcutManager
 
-Shortcuts are scattered across `InputBinding`s in XAML and key handling in tools, so no dialog can list them and conflicts go unnoticed. `ShortcutManager` models a keymap with conflict detection and is unused. This section makes it the single source: menu gestures, tool keys, and the shortcuts dialog (`D02 T05 §2`) all read it.
+One authoritative keymap in `isotone::stilus::ShortcutManager` drives menu accelerator text, tool shortcuts (`V, A, P, R, E, L, T, Z, H, Space` for temporary pan), and `D02 T05 §2`'s shortcuts dialog, with zero hardcoded duplicate gesture strings and automatic conflict detection.
 
-- [ ] Register `ShortcutManager` and load the default keymap from one table in `Isotone.Stilus.Desktop/Input/DefaultKeymap.cs` (every command and tool with its gesture, matching today's bindings). Done when: `DefaultKeymapTests` assert no two commands share a gesture.
-- [ ] Generate the window's `InputBindings` and the menu items' `InputGestureText` from the keymap instead of XAML literals. Done when: `grep -c "InputGestureText=\"" src/Stilus/Isotone.Stilus.Desktop/Views/MainWindowView.xaml` prints 0 and every shortcut still works on a driven run.
-- [ ] Tool shortcuts (V, A, P, R, E, L, T, Z, H, Space for temporary pan; **Corrected 2026-09-28:** added A, the node edit tool's shortcut in `NodeEditTool.cs`) dispatch through the keymap. Done when: the tool tests use the keymap to activate tools.
+**Exceed:** Instant live keymap switching (Illustrator default vs CorelDRAW alternative set, `D02 T16 §3`) without restarting the app and sub-microsecond table lookup with zero-conflict validation at startup (proved by `DefaultKeymap.ZeroConflictsAndLiveSwitch`).
+
+**Fidelity:** no surface of its own (input dispatch and keymap table consumed by `isotone::ui` menus and tools).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- exercising Ctrl+Z, Ctrl+Shift+Z, V, R, and Space-drag on the canvas needs an interactive desktop
+
+- [ ] Add `isotone::stilus::ShortcutManager` and `native/stilus/input/default_keymap.cpp` mapping every command and tool (`V, A, P, R, E, L, T, Z, H, Space`) to its gesture, generating menu accelerator labels from the keymap with zero duplicate gesture literals and supporting live keymap profile switching. Done when: `DefaultKeymap.ZeroConflictsAndLiveSwitch` passes and adding a duplicate gesture fails the test.
+- [ ] Dispatch all window and tool shortcuts through `ShortcutManager` and `CommandRegistry`. Done when: driven run via `D01 T22 §2` exercises `Ctrl+Z`, `Ctrl+Shift+Z`, `V`, `R`, and `Space`-drag cleanly.
 - [ ] Commit: `"stilus: one keymap drives menus, tools, and gestures"`
 
-**Requires:** display-session -- the driven shortcut run on the canvas needs an interactive desktop
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `DefaultKeymapTests` reporting zero conflicts; adding a duplicate gesture to the table fails the test; a driven run exercises Ctrl+Z, Ctrl+Shift+Z, V, R, and Space-drag. Cheaper substitute that fails: a second hardcoded list for the dialog.
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "DefaultKeymap|ShortcutManager"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with zero conflicts; injecting a duplicate gesture fails the test (quoted, then restored); driven run via `D01 T22 §2` exercises `Ctrl+Z`, `Ctrl+Shift+Z`, `V`, `R`, and `Space`-drag (log lines quoted). Cheaper substitute that fails: maintaining a separate hardcoded list for menus or dialogs.
 
 ## Verification
 
-- [ ] `pwsh scripts/check-all.ps1` -- exits 0: Debug and Release build with warnings as errors, tests pass, TODO gates green
-- [ ] `docs/dev/stilus/service-triage.md` has a verdict for every service file and every owner ref resolves
-- [ ] No Object or Path menu command sets only status text (`grep` quoted)
-- [ ] `dotnet test Isotone.slnx` exits 0 with every test class this file added reporting
+- [ ] `pwsh scripts/check-all.ps1` exits 0 across every native preset, sanitizer lane, and Python TODO gate
+- [ ] `python -m unittest scripts/tests/test_stilus_service_triage.py` exits 0 with all 31 `csharp-final` services reconciled
+- [ ] `ctest --preset x64-release -R "StilusSkeleton|DebugConsole|SvgImporter|VectorRenderer|SelectionManager|ArrangeCommand|PathOperations|LayersPanel|SnapManager|DefaultKeymap"` exits 0
+- [ ] `python scripts/sdk-boundary.py --check` exits 0 on `Stilus.exe`
 - [ ] `python scripts/todo-graph.py validate` clean

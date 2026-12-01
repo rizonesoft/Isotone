@@ -35,31 +35,31 @@ Generated from `python scripts/todo-graph.py query plan` on 2026-10-23 and edite
 | D00 T01 §5 | 0 | First push: CI green and read back | kept | stack-neutral; every item was ticked on the C# build and the section was never stamped, so it is kept with one open item that re-proves the acceptance on the `native` and `native-arm64-tests` jobs |
 | D00 T02 §7 | 0 | Release pipeline dry run as a draft release | superseded | superseded in D00 T06 §3; native release pipeline dry run moves to D05 T01 (re-planned in D00 T07 §5) |
 | D00 T03 §3 | 1 | Export the app icon rasters from the SVG sources | rewritten in place | settled by `D00 T07 §1` with the rest of its file; the export is kept for the six apps and the suite mark, its CI step moves to the `native` job, its packaging proof becomes a read of the installers' icon paths until `D00 T07 §5` re-plans packaging, and its dependency on the lapsed `D00 T02 §5` is dropped |
-| D02 T01 §1 | 1 | Rename Bezier to Isotone.Stilus | superseded | superseded in D00 T07 §3 with its file; the executable's name and icon go to the Stilus native skeleton D00 T07 §4 authors (`native/stilus/` builds `Stilus.exe` with `resources/icons/stilus/stilus.ico`) |
+| D02 T01 §1 | 1 | Rename Bezier to Isotone.Stilus | superseded | superseded in D00 T07 §3 with its file; the executable name and icon (`native/stilus/` builds `Stilus.exe` with `resources/icons/stilus/stilus.ico`) go to `D02 T02 §1` (authored in `D00 T07 §4`) |
 | D03 T01 §1 | 1 | Restructure and rename Gesso to Isotone.Gesso | superseded | superseded in D00 T07 §3 with its file; nothing carries: the native app is born as `native/gesso/` building `Gesso.exe` in the Gesso native skeleton D00 T07 §16 authors |
 | D03 T01 §4 | 1 | The Gesso icon | superseded | superseded in D00 T07 §3 with its file; `Gesso.exe`'s resource script carries `resources/icons/gesso/gesso.ico` (exported by D00 T03 §3) in the Gesso native skeleton D00 T07 §16 authors |
-| D01 T13 §1 | 2 | The layout-map format and the binding rule | pending (W3) |  |
-| D01 T13 §2 | 2 | The layout-map checker | pending (W3) |  |
-| D01 T13 §7 | 2 | Every layout section cites its map | pending (W3) |  |
-| D01 T13 §3 | 2 | The Stilus map from a driven Illustrator run | pending (W3) |  |
-| D01 T02 §1 | 2 | Create Isotone.Core with app-data paths and logging | pending (W3) | boundary for D00 T07 §4: the core services foundation D01 T27 §1 owns app-data paths and structured logging; this section consumes it |
-| D01 T02 §2 | 2 | The settings store | pending (W3) | boundary for D00 T07 §4: the core services foundation D01 T27 §2 owns atomic writes and the settings store; this section consumes it |
-| D02 T01 §2 | 2 | Composition root on the Generic Host | superseded | superseded in D00 T07 §3 with its file; one composition root with logging and settings through `isotone::core` goes to the Stilus native skeleton D00 T07 §4 authors; the Generic Host has no native counterpart |
-| D02 T01 §3 | 2 | The debug console reads the Serilog pipeline | superseded | superseded in D00 T07 §3 with its file; the debug console (F12, the bounded ordered log buffer, its export, entries agreeing with the log file) and its driven proof go to the Stilus native skeleton D00 T07 §4 authors |
+| D01 T13 §1 | 2 | The layout-map format, glossary, and binding rule | rewritten in place | rewritten in D00 T07 §4: seven parts including dialogs and terminology, shared trademark glossary, placement rule, and design-contract binding clause |
+| D01 T13 §2 | 2 | The layout-map checker | rewritten in place | rewritten in D00 T07 §4: checks all seven parts, glossary, placement rule, and full inventory coverage including dialogs and Preferences |
+| D01 T13 §7 | 2 | Every layout and dialog section cites its map | rewritten in place | rewritten in D00 T07 §4: enforces `design-layout-map-missing` for menus, tools, options bars, panels, and dialogs with zero dialog exemption |
+| D01 T13 §3 | 2 | The Stilus map from a driven Illustrator run | rewritten in place | rewritten in D00 T07 §4: driven Illustrator 2026 (30.8.2) capture across all seven parts plus CorelDRAW 2026 shortcut set |
+| D01 T02 §1 | 2 | Suite app-data helpers and the shared command registry | rewritten in place | rewritten in D00 T07 §4: consumes `D01 T27 §1` without duplication, adds `AppFolders::suite()` and shared `CommandRegistry` with standalone `native/tests/core/` proofs |
+| D01 T02 §2 | 2 | The suite-scoped settings store | rewritten in place | rewritten in D00 T07 §4: consumes `D01 T27 §2` without duplication, adds `SuiteSettings` with locked merge, fresh-process read-back, and cross-process change notification |
+| D02 T01 §2 | 2 | Composition root on the Generic Host | superseded | superseded in D00 T07 §3 with its file; one composition root with logging and settings through `isotone::core` goes to `D02 T02 §1` (authored in `D00 T07 §4`); the Generic Host has no native counterpart |
+| D02 T01 §3 | 2 | The debug console reads the Serilog pipeline | superseded | superseded in D00 T07 §3 with its file; the F12 debug console (live updates, bounded ordered buffer, export read-back) goes to `D02 T02 §1` and the driven draw-rectangle-and-undo console+log proof goes to `D02 T03 §1` (authored in `D00 T07 §4`) |
 | D02 T01 §4 | 2 | Culture-safe formatting and comparisons | superseded | superseded in D00 T07 §3 with its file; locale formatting, parsing, and collation go to the localization foundation D01 T20 §1 |
 | D02 T01 §5 | 2 | The rest of the analyzer backlog | superseded | superseded in D00 T07 §3 with its file; nothing carries: the native build holds `clang-tidy` and MSVC `/analyze` at zero findings from D00 T05 |
-| D02 T02 §1 | 2 | The triage record and the delete group | pending (W3) |  |
-| D02 T02 §2 | 2 | One SVG render path | pending (W3) |  |
+| D02 T02 §1 | 2 | Stilus native skeleton, legacy service triage, and debug console | rewritten in place | rewritten in D00 T07 §4: successor of `D02 T01 §1` to `§3` (`native/stilus/`, `Stilus.exe` with `stilus.ico`, composition root, `StilusSettings`, F12 debug console) plus reconciled triage of all 31 `csharp-final` legacy services with automated omission check |
+| D02 T02 §2 | 2 | One native vector render path and Suite Card splash | rewritten in place | rewritten in D00 T07 §4: native `SvgImporter` (fuzzed) + `VectorRenderer` over Impossible SDK `draw`/`gpu` with CPU path and native Suite Card splash |
 | D02 T01 §6 | 2 | SkiaSharp 4 | superseded | superseded in D00 T07 §3 with its file; nothing carries: the native stack draws with Direct2D and Direct3D |
 | D02 T01 §7 | 2 | Warnings are errors in Stilus | superseded | superseded in D00 T07 §3 with its file; the native build compiles with `/W4 /WX /permissive-` from D00 T05 |
-| D02 T02 §3 | 2 | Selection has one owner | pending (W3) |  |
-| D02 T03 §1 | 2 | Undo for resize and rotate | pending (W3) |  |
-| D02 T03 §2 | 2 | Split the main window view model | pending (W3) |  |
-| D02 T04 §1 | 2 | Atomic save and dirty tracking | pending (W3) |  |
-| D02 T04 §2 | 2 | SVG round-trip fidelity fixtures | pending (W3) |  |
+| D02 T02 §3 | 2 | Selection has one owner | rewritten in place | rewritten in D00 T07 §4: spatial-indexed `SelectionManager` in `native/stilus/` with `SelectTool` and `CommandRegistry` integration |
+| D02 T03 §1 | 2 | Undo for resize and rotate, and driven console-log proof | rewritten in place | rewritten in D00 T07 §4: exact snapshot `ResizeCommand`/`RotateCommand` plus driven draw-rectangle-and-undo F12 console and log file proof |
+| D02 T03 §2 | 2 | Modular native app controllers and command groups | rewritten in place | rewritten in D00 T07 §4: headless-testable C++23 controllers (`MainWindowController` < 400 lines) and command groups |
+| D02 T04 §1 | 2 | Atomic save on isotone::core::Save and dirty tracking | rewritten in place | rewritten in D00 T07 §4: depends directly on `D01 T19 §1`, validates serialized SVG before committing through `isotone::core::Save`, plus dirty tracking and prompt |
+| D02 T04 §2 | 2 | SVG round-trip fidelity fixtures | rewritten in place | rewritten in D00 T07 §4: `native/tests/fixtures/stilus/svg/`, reproducible Inkscape goldens, independent oracle, and `SvgRoundTrip`/`SvgRenderFidelity` GoogleTest suites |
 | D00 T02 §6 | 2 | xUnit v3 | superseded | superseded in D00 T06 §3; GoogleTest and CTest replace xUnit in D00 T05 §3 |
 | D01 T01 §1 | 3 | Create Isotone.UI with the icon catalog | pending (W3) |  |
-| D01 T13 §6 | 3 | The shared layout conformance test helpers | pending (W3) |  |
+| D01 T13 §6 | 3 | The shared C++23 layout conformance test helpers | rewritten in place | rewritten in D00 T07 §4: C++23 `isotone::ui` GoogleTest `LayoutSnapshot` and `LayoutMapConformance` covering menus, tools, options bars, panels, and dialogs |
 | D01 T01 §2 | 3 | Splash, exception window, and glow move to Isotone.UI | pending (W3) |  |
 | D01 T01 §3 | 3 | The suite theme resources | pending (W3) | boundary for D00 T07 §5: the runtime theming foundation D01 T14 owns the generated token tables and resolution; this section consumes them |
 | D01 T01 §9 | 3 | The visual regression harness and goldens | pending (W3) | boundary for D00 T07 §5: the goldens foundation D01 T25 owns the render environment, the compare and approve paths, and the repeatability proof; this section keeps only the per-control goldens |
@@ -67,20 +67,20 @@ Generated from `python scripts/todo-graph.py query plan` on 2026-10-23 and edite
 | D01 T01 §6 | 3 | Implicit control styles: navigation, data, menus, and feedback | pending (W3) |  |
 | D01 T01 §7 | 3 | Shared window chrome: title bar and caption buttons | pending (W3) | boundary for D00 T07 §5: the window foundation D01 T15 owns the title bar mechanism (WM_NCHITTEST, snap layouts, the menu bar inside it); this section builds the product chrome on it |
 | D01 T01 §8 | 3 | Shared window chrome: document tabs, dock theme, and status bar | pending (W3) | boundary for D00 T07 §5: the docking foundation D01 T23 owns float and redock; this section builds the dock theme on it |
-| D01 T02 §3 | 3 | Single instance and file-open forwarding | pending (W3) |  |
-| D02 T02 §4 | 3 | Arrange, align, distribute, rotate, and flip | pending (W3) |  |
-| D02 T02 §5 | 3 | Boolean path operations on SKPath.Op | pending (W3) |  |
-| D02 T02 §6 | 3 | The layers panel on LayerManager | pending (W3) |  |
-| D02 T02 §7 | 3 | Snapping on SnapManager | pending (W3) |  |
-| D02 T02 §8 | 3 | One keymap on ShortcutManager | pending (W3) |  |
-| D02 T03 §3 | 3 | Clipboard and the Edit menu | pending (W3) |  |
-| D02 T03 §4 | 3 | Property edits are undo steps | pending (W3) |  |
-| D02 T04 §3 | 3 | PNG and JPEG export | pending (W3) |  |
-| D02 T04 §4 | 3 | PDF export | pending (W3) |  |
-| D02 T04 §5 | 3 | Recent files, autosave, and crash recovery | pending (W3) |  |
-| D02 T04 §6 | 3 | Open from the command line and the .svg association | pending (W3) |  |
-| D02 T03 §5 | 3 | Every menu command works or names its owner | pending (W3) |  |
-| D02 T03 §6 | 3 | The main window follows the Illustrator layout map | pending (W3) |  |
+| D01 T02 §3 | 3 | Single instance and file-open forwarding | rewritten in place | rewritten in D00 T07 §4: `isotone::core::SingleInstance` over Impossible SDK IPC with fuzz target `single_instance_ipc` |
+| D02 T02 §4 | 3 | Arrange, align, distribute, rotate, and flip | rewritten in place | rewritten in D00 T07 §4: all 19 Object menu commands wired in C++23 with `CompositeCommand`, undo, and live hover preview |
+| D02 T02 §5 | 3 | Boolean path operations on native cubic-Bezier geometry | rewritten in place | rewritten in D00 T07 §4: native cubic-Bezier boolean operations (`Union`, `Subtract`, `Intersect`, `Exclude`) with undo |
+| D02 T02 §6 | 3 | The layers panel on LayerManager | rewritten in place | rewritten in D00 T07 §4: virtualized native `isotone::ui` Layers panel over `LayerManager` with undo and UIA |
+| D02 T02 §7 | 3 | Snapping on SnapManager | rewritten in place | rewritten in D00 T07 §4: R-tree `SnapManager` with `guide-smart` token overlay and `StilusSettings` persistence |
+| D02 T02 §8 | 3 | One keymap on ShortcutManager | rewritten in place | rewritten in D00 T07 §4: single C++23 keymap driving menus, tools, and live profile switching |
+| D02 T03 §3 | 3 | Clipboard and the Edit menu | rewritten in place | rewritten in D00 T07 §4: dual-format `ClipboardService` (`Stilus.Elements` + `image/svg+xml`) over Impossible SDK clipboard seam with undo |
+| D02 T03 §4 | 3 | Property edits are undo steps | rewritten in place | rewritten in D00 T07 §4: `PropertyChangeCommand` with 1-second `try_merge` window and single audit log per scrub |
+| D02 T04 §3 | 3 | PNG and JPEG export | rewritten in place | rewritten in D00 T07 §4: off-thread `RasterExporter` through `VectorRenderer` and `isotone::core::Save` with `RasterExportDialog` |
+| D02 T04 §4 | 3 | PDF export | rewritten in place | rewritten in D00 T07 §4: native pure-vector `PdfExporter` through `isotone::core::Save` with `PdfExportDialog` |
+| D02 T04 §5 | 3 | Recent files, autosave, and crash recovery | rewritten in place | rewritten in D00 T07 §4: `RecentFilesService` and encrypted `D01 T19 §3`-`§5` checkpoints with `RecoveryDialog` |
+| D02 T04 §6 | 3 | Open from the command line and the .svg association | rewritten in place | rewritten in D00 T07 §4: CLI open and `D01 T02 §3` single-instance forwarding over Impossible SDK IPC |
+| D02 T03 §5 | 3 | Every menu command works or names its owner | rewritten in place | rewritten in D00 T07 §4: `PlannedCommands` table, `File > Close` dirty prompt, and `MenuAudit` GoogleTest |
+| D02 T03 §6 | 3 | The main window follows the Illustrator layout map | rewritten in place | rewritten in D00 T07 §4: menus, tool rail, options bars, default panels, and dialogs verified by `StilusLayoutMapTests` |
 | D02 T05 §1 | 3 | The About dialog | pending (W3) |  |
 | D02 T05 §2 | 3 | The keyboard shortcuts dialog | pending (W3) |  |
 | D02 T05 §3 | 3 | The Help menu | pending (W3) |  |
@@ -90,8 +90,8 @@ Generated from `python scripts/todo-graph.py query plan` on 2026-10-23 and edite
 | D05 T01 §1 | 3 | The clean-machine install procedure | pending (W8) |  |
 | D05 T01 §8 | 3 | Third-party notices in every package | pending (W8) |  |
 | D02 T05 §4 | 3 | Stilus 0.1.0 | pending (W3) |  |
-| D01 T02 §4 | 3 | One undo history for the suite | pending (W3) |  |
-| D01 T02 §5 | 3 | The atomic document writer moves to Isotone.Core | pending (W3) | boundary for D00 T07 §4: the document safety foundation D01 T19 owns the save sequence; this section consumes it rather than a second writer |
+| D01 T02 §4 | 3 | One undo history for the suite | rewritten in place | rewritten in D00 T07 §4: `isotone::core::UndoHistory`, `IUndoableCommand`, `CompositeCommand`, `record`, `try_merge`, transactions, and save-point dirty tracking |
+| D01 T02 §5 | 3 | Suite save-over freeze check on isotone::core::Save | rewritten in place | rewritten in D00 T07 §4: consumes `D01 T19 §1` `isotone::core::Save` (zero duplicate writer) with `native/tests/fixtures/save-over/` and Stilus SVG byte-identity proof |
 | D02 T06 §7 | 4 | Documents in tabs, saved layouts, nested layers | pending (W4) |  |
 | D02 T07 §1 | 4 | The live-object contract in the stilus namespace | pending (W4) |  |
 | D02 T07 §2 | 4 | Spatial index, culling, and dirty-region rendering | pending (W4) |  |
@@ -300,7 +300,7 @@ Generated from `python scripts/todo-graph.py query plan` on 2026-10-23 and edite
 | D02 T18 §8 | 13 | Legacy raster import and export in Stilus | pending (W4) |  |
 | D02 T06 §17 | 13 | Accessibility and localization | pending (W4) |  |
 | D02 T17 §10 | 13 | Stilus 1.0.0 (Phase 13) | pending (W4) |  |
-| D01 T13 §4 | 14 | The Gesso map from a driven Photoshop run | pending (W5) |  |
+| D01 T13 §4 | 14 | The Gesso map from a driven Photoshop run | rewritten in place | rewritten in D00 T07 §4: driven Photoshop 2027 (28.0) capture against the 27.10 parity baseline across all seven parts |
 | D03 T01 §2 | 14 | Port the snapshot canvas, ruler, and container | superseded | superseded in D00 T07 §3 with its file; the canvas with pan, zoom, and the pixel grid, the rulers, and the canvas container go to the Gesso native skeleton D00 T07 §16 authors on the GPU canvas foundation D01 T24, built from the design because the snapshot branch is gone |
 | D03 T01 §3 | 14 | WPF-UI out of Gesso | superseded | superseded in D00 T07 §3 with its file; nothing carries: no native code links WPF-UI |
 | D03 T01 §5 | 14 | Composition root on Isotone.Core | superseded | superseded in D00 T07 §3 with its file; one composition root with logging and settings through `isotone::core` goes to the Gesso native skeleton D00 T07 §16 authors |
@@ -531,7 +531,7 @@ Generated from `python scripts/todo-graph.py query plan` on 2026-10-23 and edite
 | D03 T07 §20 | 27 | Performance III: SIMD hot paths, parallel compositing, and cold start | pending (W5) |  |
 | D03 T07 §16 | 27 | Accessibility and localization | pending (W5) |  |
 | D03 T21 §12 | 27 | Gesso 1.0.0 (Phase 27): the parity catalog complete | pending (W5) |  |
-| D01 T13 §5 | 28 | The Albumen map from Lightroom Classic's documentation | pending (W6) |  |
+| D01 T13 §5 | 28 | The Albumen map from Lightroom Classic's documentation | rewritten in place | rewritten in D00 T07 §4: Lightroom Classic 15.5.1 documentation map per module across all seven parts |
 | D04 T01 §1 | 28 | The competitor survey, driven | pending (W6) |  |
 | D04 T01 §2 | 28 | Create the Albumen app | pending (W6) |  |
 | D04 T01 §3 | 28 | The RAW decoder decision | pending (W6) |  |

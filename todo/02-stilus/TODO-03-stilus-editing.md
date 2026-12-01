@@ -2,188 +2,174 @@
 schema_version: 1
 id: stilus-editing
 domain: 02-stilus
-status: blocked
-title: "TODO-03 -- Editing Correctness: Undo, Clipboard, and the View Model Split"
+status: draft
+title: "TODO-03 -- Editing Correctness: Undo, Clipboard, Modular Controllers, and Layout Conformance"
 depends_on: []
 track: N3
 ---
 
-# TODO-03 -- Editing Correctness: Undo, Clipboard, and the View Model Split
+# TODO-03 -- Editing Correctness: Undo, Clipboard, Modular Controllers, and Layout Conformance
 
-> **Goal:** Every edit a Stilus user can make is one undo step, the Edit menu does what it says, the 1,050-line main view model is split by responsibility so each part can be tested, and no menu item in the shipped app is a status-text stub: each one works or is disabled with a tooltip naming the section that will build it.
-
-> **Re-plan:** parked until the native re-plan reaches it (docs/plans/2026-10-23-native-replan.md).
+> **Goal:** Every edit a Stilus user makes is one exact undo step, the Edit menu and clipboard exchange clean SVG with other apps, Stilus's native C++23 window state is split into modular headless-testable controllers under 400 lines each, no menu item is a dead stub, and every menu, tool, options bar, panel, and dialog conforms to `docs/design/layout-maps/stilus.md`.
 
 > [!IMPORTANT]
-> **Current state (verified 2026-09-26):** `src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs` is 1,050 lines in twelve regions (window, status bar, context toolbar, view state, tool state, undo, file, edit, view, object, path, and help commands) with 33 `[ObservableProperty]` fields, and the main window binds 100 commands to it. `SelectTool.OnMouseUp` finishes a resize and a rotation with `// TODO: Add ResizeCommand for undo support` (line 315) and `// TODO: Add RotateCommand for undo support` (line 321): the transforms are applied live during the drag and nothing is recorded, so Ctrl+Z skips them. `ResizeCommand` and `RotateCommand` exist and are tested. `PropertyChangeCommand` exists and nothing uses it, not even a test: the context toolbar's `DocumentWidth`/`DocumentHeight` and the element geometry fields write straight to the model. `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, `SelectAll`, `Preferences`, and `Close` only set `StatusText`; `Documentation`, `KeyboardShortcuts`, and `About` end in `// TODO` comments (lines 973, 980, 1046).
-<!-- claim: lines src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 1050 -->
-<!-- claim: count "// TODO: Add (Resize|Rotate)Command for undo support" src/Stilus/Bezier.Core/Tools/SelectTool.cs = 2 -->
-<!-- claim: count "// TODO: (Open docs URL|Show keyboard shortcuts dialog|Show about dialog)" src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 3 -->
-<!-- claim: count "StatusText = \"(Cut|Copy|Paste|Duplicate|Delete|Select All)\";" src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 6 -->
-<!-- claim: count "PropertyChangeCommand" src/Stilus/Bezier.Desktop/**/*.cs = 0 -->
+> **Current state (verified 2026-12-01):** `native/stilus/` does not exist yet (`D02 T02 §1` creates the native skeleton). In the retired C# prototype (`csharp-final`), `MainWindowViewModel.cs` had grown to 1,050 lines with stub commands and missing resize/rotate undo; the native C++23 implementation builds modular controllers, complete undo, dual-format SVG clipboard, and layout-map conformance cleanly from the start.
+<!-- claim: absent native/stilus/CMakeLists.txt -->
+<!-- claim: absent native/stilus/app/controllers/main_window_controller.h -->
 
 ## Inputs
 
-- [`standards/shared.md`](../../standards/shared.md) -- every edit is an undo step; view models over 400 lines split; logic out of code-behind
-- [`standards/stilus.md`](../../standards/stilus.md) -- a drag records one command on mouse-up with start and end state
-- `src/Stilus/Isotone.Stilus.Core/Commands/` (after `D02 T01 §1`) -- the commands §1 and §4 record
-- `docs/captures/stilus/main-window/` -- the before record of the imported window (**Corrected 2026-09-28:** said the baseline the split must not change; the split is held to the goldens under `docs/captures/golden/stilus/main-window/`)
+- [`standards/shared.md`](../../standards/shared.md) -- every edit is an undo step; controllers over 400 lines split; commands go through `CommandRegistry`
+- [`standards/stilus.md`](../../standards/stilus.md) -- a drag records one command on pointer-up with start and end state
+- `docs/captures/stilus/main-window/` -- the before record of the imported window; live surfaces answer to `docs/design/` and `docs/captures/golden/stilus/main-window/`
 - -> XREF: D02 T02 §4 -- the arrange and align commands §5's sweep accounts for
-- -> XREF: D01 T02 §4 -- the suite history that absorbs this file's commands once Gesso needs it
-- -> XREF: D02 T04 §1 -- the dirty prompt and atomic save that §5's Close command uses
+- -> XREF: D01 T02 §4 -- the suite history that consolidates this file's commands into `isotone::core::UndoHistory`
+- -> XREF: D02 T04 §1 -- the dirty prompt and `isotone::core::Save` path that §5's Close command uses
 - -> XREF: D02 T07 §13 -- paste variants and quick duplicates on §3's clipboard, and the property bar (`D02 T07 §8`) that writes through §4's property commands
 - -> XREF: D02 T08 §13 -- the transform tools that record drags as undo steps the way §1 does
 - -> XREF: D02 T14 §19 -- more clipboard flavors and OLE objects on §3's `ClipboardService`
-- -> XREF: D01 T13 §3 -- the Stilus layout map (from Illustrator 30.8.2) that §6 makes the main window's menus, tools, and panels follow, with `D01 T13 §6`'s conformance tests
+- -> XREF: D01 T13 §3 -- the Stilus layout map (from Illustrator 30.8.2) that §6 makes the main window's menus, tools, options bars, panels, and dialogs follow, with `D01 T13 §6`'s C++23 conformance tests
 
 ## Outcome
 
-- Resizing or rotating with the select tool records one `ResizeCommand` or `RotateCommand`, and Ctrl+Z restores the exact pre-drag geometry.
-- `MainWindowViewModel` is a shell under 400 lines composing `DocumentViewModel`, `ToolsViewModel`, `ViewStateViewModel`, and command groups, each with tests.
-- Cut, Copy, Paste, Duplicate, Delete, and Select All work on the selection through the Windows clipboard (SVG fragment plus an internal format) with undo.
-- Every property edit in the context toolbar and properties panel is one undo step, and consecutive nudges of one field merge into one.
-- A test enumerates every bound menu command and asserts it is either wired or disabled with a tooltip naming a resolvable section.
+- Resizing or rotating with `SelectTool` records one `ResizeCommand` or `RotateCommand` (or `CompositeCommand` for multi-selection) on pointer-up, and Ctrl+Z restores exact pre-drag geometry; drawing a rectangle and undoing it appears in both the F12 debug console and the day's log file.
+- `MainWindowController` is under 400 lines composing headless-testable `DocumentController`, `ToolsController`, `ViewStateController`, and command groups.
+- Cut, Copy, Paste, Duplicate, Delete, and Select All work through `ClipboardService` (`Stilus.Elements` + `image/svg+xml`) with undo.
+- Every property edit in the options bar and properties panel is one undo step, with consecutive scrubbed edits merged within 1 second.
+- `MenuAudit` proves every menu item is either wired or disabled with `Planned: D<NN> T<NN> §<N>`.
+- `StilusLayoutMapTests` proves Stilus's menus, tool rail, options bars, default panels, and dialogs match `docs/design/layout-maps/stilus.md`.
 
-**Adjacency:** list=not-applicable (lists are the layers panel's, D02 T02 §6); document=not-applicable (no printed output); settings=not-applicable (no new settings); reporting=not-applicable (no summaries); notifications=not-applicable (no long operations); permissions=not-applicable (the clipboard can be locked by another process; §3 refuses with a message, which is its own item); audit=applicable; exchange=applicable @ D02 T03 §3; reverse=applicable @ D02 T03 §1
+**Adjacency:** list=not-applicable (lists are the layers panel's, D02 T02 §6); document=not-applicable (no printed output); settings=not-applicable (no new settings); reporting=not-applicable (no summaries); notifications=not-applicable (no long operations); permissions=not-applicable (clipboard busy refusal is owned by §3); audit=applicable @ D02 T03 §1; exchange=applicable @ D02 T03 §3; reverse=applicable @ D02 T03 §1
 
-**Adjacency rationale:** This file is the reverse adjacency for Stilus: every edit gains an undo. The clipboard is an exchange surface (SVG on the Windows clipboard), and each recorded command logs its line.
+**Adjacency rationale:** This file owns Stilus's reverse adjacency (every edit is undoable, §1 and §4), structured audit logging of edit commands (§1), and SVG clipboard exchange (§3).
 
 ## Implementation Order
 
-| Order | Section | Deliverable                                          | Depends On                                                   | Status |
-| :---: | :-----: | ---------------------------------------------------- | ------------------------------------------------------------ | :----: |
-|   1   |   §1    | Undo for resize and rotate                           | D02 T01 §2                                                   |  [ ]   |
-|   2   |   §2    | Split the main window view model                     | D02 T01 §2                                                   |  [ ]   |
-|   3   |   §3    | Clipboard and the Edit menu                          | §2, D02 T02 §3                                               |  [ ]   |
-|   4   |   §4    | Property edits are undo steps                        | §2                                                           |  [ ]   |
-|   5   |   §5    | Every menu command works or names its owner          | §3, §4, D02 T02 §4, D02 T02 §5, D02 T02 §6, D02 T02 §8, D02 T04 §1, D02 T04 §4, D02 T04 §5 |  [ ]   |
-|   6   |   §6    | The main window follows the Illustrator layout map   | §5, D01 T13 §3, D01 T13 §6, D02 T02 §8                       |  [ ]   |
+| Order | Section | Deliverable                                                    | Depends On                                                                                         | Status |
+| :---: | :-----: | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | :----: |
+|   1   |   §1    | Undo for resize and rotate, and driven console-log proof       | D00 T07 §4, D02 T02 §3, D01 T22 §2                                                                 |  [ ]   |
+|   2   |   §2    | Modular native app controllers and command groups              | D00 T07 §4, D02 T02 §1, D01 T25 §3                                                                 |  [ ]   |
+|   3   |   §3    | Clipboard and the Edit menu                                    | §2, D02 T02 §3, D01 T22 §2, D01 T25 §3                                                             |  [ ]   |
+|   4   |   §4    | Property edits are undo steps                                  | §2, D01 T22 §2                                                                                     |  [ ]   |
+|   5   |   §5    | Every menu command works or names its owner                    | §3, §4, D02 T02 §4, D02 T02 §5, D02 T02 §6, D02 T02 §8, D02 T04 §1, D02 T04 §4, D02 T04 §5, D01 T22 §2, D01 T25 §3 |  [ ]   |
+|   6   |   §6    | The main window follows the Illustrator layout map             | §5, D01 T13 §3, D01 T13 §6, D02 T02 §8, D01 T22 §2, D01 T25 §3                                     |  [ ]   |
 
 ---
 
-## 1. Undo for Resize and Rotate
+## 1. Undo for Resize and Rotate, and Driven Console-Log Proof
 
-`SelectTool` applies resize and rotation transforms live while dragging and records nothing when the drag ends, so undo silently skips the most common edits a user makes. The commands exist; the tool must capture each element's state when the drag starts and record one command on mouse-up.
+`SelectTool` applies live resize and rotate transforms during a pointer drag and records exactly one `ResizeCommand` or `RotateCommand` (or `CompositeCommand` for multi-selection) on pointer-up through the history's record-only path (`record`, without re-executing), recording nothing on a zero-distance drag. Because this section introduces the rectangle tool, editable document commands, and undo in Stilus, it also carries the driven draw-rectangle-and-undo F12 debug console + day's log file proof (assigned here from `D02 T02 §1`).
 
-- [ ] Add `HistoryManager.Record(IEditorCommand)` pushing an already-applied command onto the undo stack without executing it (clearing redo and trimming like `ExecuteCommand`) (**Groomed 2026-09-28:** the section relied on a record-only path the history lacks). Done when: `HistoryManagerTests.Record_DoesNotExecute` asserts the command's `Execute` was not called and `Undo` reverses it.
-- [ ] Add `CompositeCommand` (a named list executed in order and undone in reverse as one entry) to `Isotone.Stilus.Core/Commands/`; `D02 T02 §4` reuses it (**Groomed 2026-09-28:**). Done when: `CompositeCommandTests` prove reverse-order undo.
-- [ ] On resize and rotate drag start, `SelectTool` captures each selected element's pre-drag geometry (bounds and transform matrix) in `_originalElementBounds` or a new per-element snapshot. Done when: the snapshot is taken in `OnMouseDown` for both modes.
-- [ ] On mouse-up in `SelectMode.Resizing`, record one `ResizeCommand` covering every selected element (a `CompositeCommand` for more than one) through the history's "already applied" path (record without re-executing). Done when: the `// TODO: Add ResizeCommand` line is gone.
-- [ ] The same for `SelectMode.Rotating` with `RotateCommand`. Done when: the `// TODO: Add RotateCommand` line is gone.
-- [ ] A drag that ends where it started (no net change) records nothing. Done when: a test asserts the history is unchanged after a zero-distance drag.
-- [ ] Add `SelectToolUndoTests`: resize one element, undo, assert bounds equal the originals exactly; rotate two elements, undo, assert both matrices equal the originals; redo reapplies. Done when: the tests pass and fail with the recording removed.
-- [ ] Commit: `"stilus: record resize and rotate drags as undo steps"`
+**Exceed:** Double-precision pre-drag snapshot restoration guarantees zero cumulative floating-point drift across 1,000 sequential resize, rotate, undo, and redo cycles (beating incremental delta inversion engines that drift over repeated transforms, proved by `SelectToolUndo.ThousandCyclesZeroDrift`).
 
-**Requires:** display-session -- the driven drag-then-undo run needs an interactive desktop
+**Fidelity:** no surface of its own (canvas tool interaction and undo commands).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- the driven drag-then-undo and draw-rectangle-then-undo console+log runs need an interactive desktop
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `SelectToolUndoTests` reporting; `grep -c "TODO: Add" src/Stilus/Isotone.Stilus.Core/Tools/SelectTool.cs` prints 0; a driven run resizes and rotates a rectangle, presses Ctrl+Z twice, and the saved file equals the pre-edit file (quote the diff: empty). Cheaper substitute that fails: recording a command that re-executes the transform on redo from the current state, which the exact-bounds assertion catches after rounding drift.
+- [ ] Add `ResizeCommand`, `RotateCommand`, `AddElementCommand`, `CompositeCommand`, and record-only `record()` history push in `native/stilus/core/commands/` (consolidated into `isotone::core::UndoHistory` in `D01 T02 §4`), plus the basic rectangle tool so a user can draw, resize, rotate, and undo shapes. Done when: `SelectToolUndo.RecordDoesNotExecute` and `SelectToolUndo.CompositeReversesInReverseOrder` pass.
+- [ ] Capture each selected element's exact pre-drag geometry and transform matrix on pointer-down in `SelectTool`, record one command on pointer-up for resize and rotate (skipping zero-distance drags), and emit one structured audit log line per recorded command and undo step. Done when: `SelectToolUndo.ResizeAndRotateRestoreExactGeometry`, `SelectToolUndo.ZeroDistanceDragRecordsNothing`, and `SelectToolUndo.ThousandCyclesZeroDrift` pass.
+- [ ] Run the driven `D01 T22 §2` proof in `Stilus.exe`: open the F12 debug console, draw a rectangle, resize and rotate it, press Ctrl+Z twice (and undo the rectangle), and verify both the add/edit and undo lines appear live in the F12 console and in `%LOCALAPPDATA%\Rizonesoft\Stilus\logs\stilus-<date>.log`, with the saved file byte-identical to the pre-edit file. Done when: the driven proof passes with both log lines and empty file diff quoted.
+- [ ] Commit: `"stilus: record resize and rotate drags as exact undo steps"`
 
-## 2. Split the Main Window View Model
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "SelectToolUndo"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `ThousandCyclesZeroDrift`; driven run via `D01 T22 §2` draws a rectangle, resizes and rotates it, presses Ctrl+Z, and proves both the F12 debug console and `%LOCALAPPDATA%\Rizonesoft\Stilus\logs\stilus-<date>.log` record the commands and undo steps while the document returns to its exact pre-edit state (quoted). Cheaper substitute that fails: re-applying inverse deltas on undo, which fails `ThousandCyclesZeroDrift`.
 
-At 1,050 lines the main view model owns window state, the status bar, the context toolbar, tools, undo, and every menu command, so no part can be tested without constructing all of it, and every later section edits the same file. `standards/shared.md` sets 400 lines as the point to split by responsibility. This section moves code without changing behavior.
+## 2. Modular Native App Controllers and Command Groups
 
-**Fidelity:** Stilus main window -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Pixel-identical before and after; the split is invisible to a user.
+Keep Stilus's native window architecture modular from day one: `MainWindowController` stays under 400 lines composing headless-testable `DocumentController`, `ToolsController`, `ViewStateController`, and command groups (`EditCommands`, `ObjectCommands`, `PathCommands`, `HelpCommands`) registered in `CommandRegistry`. This is non-feature internal architecture, so it carries no `**Exceed:**` paragraph.
+
+**Fidelity:** Stilus main window -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/.
 **Design:** docs/design/components/WindowChrome/README.md, docs/design/components/Menu/README.md, docs/design/components/OptionsBar/README.md, docs/design/components/ToolRail/README.md, docs/design/components/DocumentTabs/README.md, docs/design/components/Panel/README.md, docs/design/components/StatusBar/README.md, docs/design/shell-layout.md#regions, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window -- docs/captures/stilus/main-window/. Pixel-identical before and after; the split is invisible to a user. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a developer can test document, tool, and view behavior in isolation. Consumer: the main window's bindings.
-**Treatment:** `MainWindowViewModel` keeps window title and composition and exposes child view models as properties; bindings change from `{Binding ZoomIn}` to `{Binding View.ZoomInCommand}` style paths. Cheaper substitute that fails the checkpoint: partial-class files of the same type, which keep one untestable object.
-**Chrome:** consume the existing XAML and styles. Do not restyle anything in this section.
+**Job:** developers test document, tool, view, and command behavior headlessly without constructing a live window. Consumer: `Stilus.exe` and `native/tests/stilus/`.
+**Treatment:** `MainWindowController` (< 400 lines) composes `DocumentController`, `ToolsController`, `ViewStateController`, and command groups registered in `CommandRegistry`; all window bindings fail loudly in Debug if unbound. Cheaper substitute that fails the checkpoint: one monolithic controller file.
+**Chrome:** consume `isotone::ui` chrome and `docs/design/tokens.json` tokens (`design-lint.py` clean).
 
-**Requires:** display-session -- proving the split window is unchanged needs an interactive desktop capture
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- verifying the main window's WARP golden render needs an interactive desktop
 
-- [ ] Extract `DocumentViewModel` (the document, file path, dirty state, document info, file commands) to `Isotone.Stilus.Desktop/ViewModels/DocumentViewModel.cs`. Done when: its tests construct it with fake importer and exporter services.
-- [ ] Extract `ToolsViewModel` (active tool, tool switching, tool options). Done when: its tests switch tools without a window.
-- [ ] Extract `ViewStateViewModel` (zoom, panels, grid and ruler toggles, memory and GPU indicators, status bar text). Done when: its tests cover zoom steps and fit.
-- [ ] Extract `EditCommands`, `ObjectCommands`, `PathCommands`, and `HelpCommands` groups (plain classes with `[RelayCommand]` members, each taking the services it needs). Done when: each group has a test class.
-- [ ] Register the children in `AddStilusServices` and inject them into `MainWindowViewModel`. Done when: `MainWindowViewModel.cs` is under 400 lines (quote `wc -l`).
-- [ ] Rebind `MainWindowView.xaml` to the new paths, and fail loudly on a broken binding in Debug (`PresentationTraceSources` binding errors logged at Warning). Done when: a Debug run of every menu produces 0 binding errors in the log.
-- [ ] Commit: `"stilus: split the main window view model by responsibility"`
+- [ ] Implement `DocumentController`, `ToolsController`, `ViewStateController`, and `EditCommands`/`ObjectCommands`/`PathCommands`/`HelpCommands` under `native/stilus/app/controllers/`, wired through `CompositionRoot` into `MainWindowController` (< 400 lines). Done when: `DocumentControllerTests`, `ToolsControllerTests`, `ViewStateControllerTests`, and `CommandGroupTests` pass headlessly in `native/tests/stilus/` and `MainWindowController` is under 400 lines.
+- [ ] Verify the main window renders to `docs/design/shell-layout.md#stilus-vector` with zero `design-lint.py` findings and passes the WARP golden render check (`D01 T25 §3`). Done when: golden comparison exits 0 and Debug run logs 0 binding errors.
+- [ ] Commit: `"stilus: modular native window controllers and command groups"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with the four new view-model test classes reporting; `wc -l src/Stilus/Isotone.Stilus.Desktop/ViewModels/MainWindowViewModel.cs` is under 400; a driven run of every menu item logs 0 binding errors; a new capture `docs/captures/stilus/main-window/split-100.png` is identical to the pre-split capture taken in the same session. Cheaper substitute that fails: partial classes.
+**Test checkpoint:** Unit test and golden render: `ctest --preset x64-release -R "DocumentController|ToolsController|ViewStateController|CommandGroup"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; line count of `native/stilus/app/controllers/main_window_controller.cpp` is under 400 (quoted); WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`); `design-lint.py` reports `0 new`. Cheaper substitute that fails: splitting one monolithic class into partial headers without isolating dependencies.
 
 ## 3. Clipboard and the Edit Menu
 
-The Edit menu's clipboard items set status text. A vector editor's clipboard must round-trip within Stilus exactly and exchange with other apps as SVG: Inkscape and browsers read `image/svg+xml`, so Stilus writes both an internal format (exact) and SVG text (portable), and reads either.
+Cut, Copy, Paste, Duplicate, Delete, and Select All operate through `isotone::stilus::ClipboardService` over Impossible SDK's clipboard seam (never direct Win32 clipboard calls in new code), exchanging both `Stilus.Elements` (exact internal) and `image/svg+xml` (portable SVG fragment for Inkscape and browsers) with full undo.
 
-**Fidelity:** Stilus main window, Edit menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu order and shortcuts unchanged (Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Ctrl+A).
+**Exceed:** Lossless dual-format clipboard preserving live Stilus metadata, gradients, and groups internally while exporting clean, Inkscape-verified SVG externally in under 10 ms for 1,000 elements (proved by `ClipboardService.ThousandElementsRoundTripUnderTenMs`).
+
+**Fidelity:** Stilus main window, Edit menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu order and shortcuts follow `docs/design/layout-maps/stilus.md` (Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Ctrl+A).
 **Design:** docs/design/components/Menu/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, Edit menu -- docs/captures/stilus/main-window/. Menu order and shortcuts unchanged (Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Ctrl+A). The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can cut, copy, paste, duplicate, delete, and select all, within Stilus and to and from other SVG-aware apps, and undo each. Consumer: the document, the Windows clipboard, and other applications.
-**Treatment:** copy writes the selection as an SVG fragment (the `SvgExporter` path, one `<svg>` with the selected elements) under the clipboard formats `image/svg+xml` and `Stilus.Elements` (the internal serialization); paste prefers `Stilus.Elements`, falls back to SVG through `SvgImporter`, and places the result at the original position (or offset by 10 units if an identical element is under it); duplicate offsets by 10 units; each change is one undo step. Cheaper substitute that fails the checkpoint: an in-process list that other apps cannot see.
-**Chrome:** consume `SvgExporter`, `SvgImporter`, `SelectionManager`, and the history. Do not add a second serializer.
+**Job:** a designer can cut, copy, paste, duplicate, delete, and select all within Stilus and with external SVG apps, with every edit undoable. Consumer: the document, clipboard, and external apps.
+**Treatment:** copy writes `Stilus.Elements` and `image/svg+xml` via `SvgExporter`; paste prefers `Stilus.Elements` and falls back to `SvgImporter`, offsetting by 10 units if an identical element sits underneath; duplicate offsets by 10 units; busy clipboard retries once then shows "The clipboard is in use by another application. Try again."; `SelectAll` excludes locked and hidden elements. Cheaper substitute that fails the checkpoint: an in-process list other apps cannot read.
+**Chrome:** consume `SvgExporter`, `SvgImporter`, `SelectionManager`, `CommandRegistry`, and `UndoHistory`.
 
-**Requires:** display-session -- the clipboard round trip with another application needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- the clipboard round trip with Inkscape and golden checks need an interactive desktop
 
-- [ ] Add `ClipboardService` in `Isotone.Stilus.Desktop/Services/` (write both formats, read either, retry once on `CLIPBRD_E_CANT_OPEN`, then refuse with "The clipboard is in use by another application. Try again."). Done when: `ClipboardServiceTests` cover both formats through a fake clipboard, and the busy case.
-- [ ] Wire `Cut` (copy then delete as one undo step), `Copy`, `Paste`, `Duplicate`, and `Delete` (a `DeleteElementCommand` per element in one composite). Done when: each is one history entry with its own description.
-- [ ] Wire `SelectAll` through `SelectionManager` (locked and hidden elements excluded). Done when: a test with one locked element asserts it is not selected.
-- [ ] Commands that need a selection are disabled without one; Paste is disabled when the clipboard has neither format. Done when: the `CanExecute` tests pass.
-- [ ] Update the Stilus user guide's editing page in `docs/user/stilus/`. Done when: the page lists each command and the SVG exchange.
-- [ ] Commit: `"stilus: a real clipboard with SVG exchange and undo"`
+- [ ] Add `isotone::stilus::ClipboardService` in `native/stilus/app/services/clipboard_service.h`/`.cpp` over Impossible SDK clipboard seam supporting `Stilus.Elements` and `image/svg+xml`, busy retry + refusal message, and fuzzing of pasted untrusted SVG via `stilus_svg`. Done when: `ClipboardService.DualFormatRoundTripAndBusyRefusal` and `ClipboardService.ThousandElementsRoundTripUnderTenMs` pass.
+- [ ] Wire `Cut`, `Copy`, `Paste`, `Duplicate`, `Delete`, and `SelectAll` (excluding locked/hidden) through `CommandRegistry` and `UndoHistory`, updating `can_execute` from `SelectionManager` and clipboard availability, and update `docs/user/stilus/`. Done when: `EditMenuCommands.AllSixCommandsUndoAndCanExecute` passes and the user guide documents SVG clipboard exchange.
+- [ ] Commit: `"stilus: dual-format SVG clipboard and Edit menu with undo"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `ClipboardServiceTests` reporting; a driven run copies two shapes from Stilus and pastes into Inkscape (version quoted) and they appear, and copies a shape from Inkscape and pastes into Stilus and it appears with its fill; Ctrl+Z after paste removes exactly the pasted elements (log lines quoted). Cheaper substitute that fails: the internal format only, which the Inkscape step catches.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "ClipboardService|EditMenuCommands"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `ThousandElementsRoundTripUnderTenMs` (quoted); driven run via `D01 T22 §2` exchanges shapes between Stilus and Inkscape (version quoted) and proves Ctrl+Z removes pasted elements cleanly; WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: internal-only clipboard without `image/svg+xml`.
 
 ## 4. Property Edits Are Undo Steps
 
-Typing a width into the context toolbar or dragging a number box writes straight to the model; `PropertyChangeCommand` exists for this and is used nowhere. Every property edit becomes a command, and consecutive edits of one field within a short window merge into one step so a scrubbed number box is not fifty undo entries.
+Every options-bar and properties-panel setter routes through `PropertyChangeCommand` with a 1-second `try_merge` window so scrubbing a number box produces one undo entry and one structured audit log line instead of dozens.
 
-- [ ] `PropertyChangeCommand` records element, property name, old value, and new value, and supports merging with a following command on the same element and property within 1 second (`TryMerge`). Done when: `PropertyChangeCommandTests` cover execute, undo, redo, and merge (also the first test the class has ever had).
-- [ ] Route every setter in the context toolbar and properties panel that writes the model (document width and height, element X, Y, width, height, rotation, opacity, fill, stroke, stroke width, corner radius, name) through the command. Done when: `grep -n "Document.Width = \|Document.Height = " src/Stilus/Isotone.Stilus.Desktop/ViewModels` prints nothing outside the command path.
-- [ ] Each committed property command logs one Information line (`Set {Property} on {Element} from {Old} to {New}`); merged edits log once. Done when: a test logger asserts one line for a merged scrub.
-- [ ] `HistoryManager.ExecuteCommand` offers each new command to the top of the undo stack through `TryMerge` before pushing it (**Groomed 2026-09-28:** nothing called `TryMerge`). Done when: `HistoryManagerTests.MergesConsecutivePropertyEdits` asserts one undo entry after ten scrub steps within 1 second.
-- [ ] Commit: `"stilus: every property edit is one undo step"`
+**Exceed:** Live 120 FPS canvas preview during continuous number-box scrubbing that coalesces into a single exact undo entry and single audit log line on release (proved by `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog`).
 
-**Requires:** display-session -- the driven scrub-then-undo run on the number box needs an interactive desktop
+**Fidelity:** no surface of its own (property command and merge behavior wired into options bar and properties panel).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving a number-box scrub and Ctrl+Z needs an interactive desktop
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `PropertyChangeCommandTests` reporting; a driven run changes a rectangle's width by scrubbing the number box, changes its fill, then Ctrl+Z twice restores width and fill exactly (log lines quoted, two entries not dozens). Cheaper substitute that fails: undo snapshots of the whole document per keystroke, which the merge assertion catches.
+- [ ] Add `PropertyChangeCommand` (`native/stilus/core/commands/property_change_command.h`/`.cpp`) with 1-second `try_merge` on `(element_id, property_name)` and route every document/element property setter (width, height, X, Y, rotation, opacity, fill, stroke, stroke width, corner radius, name) through it, logging one Information line per committed/merged edit. Done when: `PropertyChangeCommand.ExecuteUndoRedoAndMerge` and `PropertyChangeCommand.HundredScrubStepsCoalesceToOneUndoAndOneLog` pass.
+- [ ] Commit: `"stilus: every property edit is one merged undo step"`
+
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "PropertyChangeCommand"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; driven run via `D01 T22 §2` scrubs a rectangle's width, changes its fill, and presses Ctrl+Z twice restoring both exactly with two audit log entries (quoted). Cheaper substitute that fails: one undo snapshot per keystroke or direct model mutation bypassing commands.
 
 ## 5. Every Menu Command Works or Names Its Owner
 
-The surface-completeness rule in `todo/README.md` says every control on a shipped surface is working or deferred to a named section; a control disabled with a reason that names no section is missing. Stilus 0.1.0 ships its whole menu bar, so this section accounts for every item once the wiring sections have landed.
+Every item in Stilus's menu bar either executes a real command in `CommandRegistry` or is disabled with tooltip `Planned: D<NN> T<NN> §<N>` from one authoritative table (`native/stilus/input/planned_commands.cpp`), enforced by `MenuAuditTests`. This is non-feature surface-completeness auditing, so it carries no `**Exceed:**` paragraph.
 
-**Fidelity:** Stilus main window, every menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/. Menu structure and wording unchanged except for items this section removes with a reason.
+**Fidelity:** Stilus main window, every menu -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/.
 **Design:** docs/design/components/Menu/README.md, docs/design/components/WindowChrome/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window, every menu -- docs/captures/stilus/main-window/. Menu structure and wording unchanged except for items this section removes with a reason. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a user never clicks a menu item that silently does nothing. Consumer: the user; the audit test is the developer's consumer.
-**Treatment:** a `MenuAudit` test enumerates every `MenuItem` in the main window (loaded in an STA test) and asserts its command is either enabled-capable with a non-stub body or disabled with a tooltip matching `Planned: D\d\d T\d\d §\d+`, and that each named ref resolves. Cheaper substitute that fails the checkpoint: hiding unfinished items, which silently shrinks the product.
-**Chrome:** consume the existing menus and the shared tooltip style. Do not add a "coming soon" dialog.
+**Job:** a user never clicks a menu item that silently does nothing. Consumer: the user and `MenuAuditTests`.
+**Treatment:** `PlannedCommands` registers every unbuilt item (`Preferences` `D02 T06 §13`, `Simplify`/`StrokeToPath` `D02 T06 §2`, `TextToPath` `D02 T06 §3`, `CheckUpdates` `D05 T01 §4`, etc.) as disabled with `Planned: <ref>`; `File > Close` closes the document through `D02 T04 §1`'s dirty prompt; `MenuAuditTests` walks every menu item off-screen. Cheaper substitute that fails the checkpoint: hiding unfinished items.
+**Chrome:** consume `isotone::ui` menus, tooltips, and `CommandRegistry`. Never show a "coming soon" dialog.
 
-**Requires:** display-session -- the driven pass over every menu item needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving every enabled menu item and verifying goldens needs an interactive desktop
 
-- [ ] Add a `PlannedFeature` helper that disables a command and sets the menu item's tooltip to `Planned: <ref>` from one table in `Isotone.Stilus.Desktop/Input/PlannedCommands.cs`. Done when: the table is the only place a planned ref is written.
-- [ ] Classify every remaining stub: `Preferences` (planned `D02 T06 §13`), `Simplify` and `StrokeToPath` (planned `D02 T06 §2`), `TextToPath` (planned `D02 T06 §3`), `ExportXaml` (planned `D02 T06 §14`), `CheckUpdates` (planned `D05 T01 §4`), and any other the audit finds. Done when: `grep -n "StatusText = \"" src/Stilus/Isotone.Stilus.Desktop/ViewModels` finds no command whose whole body is a status assignment.
-- [ ] Implement `Close` (closes the document with the dirty prompt from `D02 T04 §1`, leaving an empty window) now rather than deferring it. Done when: File, Close on a dirty document prompts and on a clean one clears the canvas.
-- [ ] Add `MenuAuditTests` as described in Treatment. The test asserts the tooltip shape; resolving each ref against `todo/` is the checkpoint's job, through the script. Done when: the test fails if any item has a stub body and no planned tooltip.
-- [ ] Commit: `"stilus: every menu command works or names the section that builds it"`
+- [ ] Add `native/stilus/input/planned_commands.cpp` as the single table of planned refs, wire `File > Close` with `D02 T04 §1`'s dirty prompt, and add `MenuAudit.EveryItemWorksOrNamesResolvableOwner` in `native/tests/stilus/menu_audit_test.cpp`. Done when: `MenuAudit.EveryItemWorksOrNamesResolvableOwner` passes, every planned ref exits 0 or 4 in `python scripts/todo-graph.py resolve`, and a driven pass via `D01 T22 §2` clicks every enabled item with 0 `[ERR]` log lines.
+- [ ] Commit: `"stilus: every menu command works or names its owning section"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `MenuAuditTests` reporting; for every ref in `PlannedCommands.cs`, `python scripts/todo-graph.py resolve '<ref>'` exits 0 or 4 (quote the loop's output); a driven pass clicks every enabled menu item on a sample document and the log has 0 `[ERR]` lines. Cheaper substitute that fails: removing the unfinished items from the menu.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "MenuAudit"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; every ref in `native/stilus/input/planned_commands.cpp` resolves via `scripts/todo-graph.py resolve` (quoted); driven pass via `D01 T22 §2` logs 0 `[ERR]` lines; WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: removing unfinished items from the menu.
 
 ## 6. The Main Window Follows the Illustrator Layout Map
 
-The operator asked on 2026-10-22 that "anybody using photoshop can use our system", with "buttons, features and panels" also "in the expected places": each app's main window follows its layout map, so a user of its reference program finds every command, tool, panel, and button where their hands expect it. `D01 T13 §3` writes `docs/design/layout-maps/stilus.md` from the reference program; this section makes Stilus's real menus, tool rail, options bars, and default panel layout match it and adds the tests that keep them matched. It builds on §5, which makes every menu item work or name its owning section, and it ships before Stilus 0.1.0 (`D02 T05 §4`).
+Stilus's menus, tool rail, options bars, default panels, dialogs, and terminology conform 1:1 to `docs/design/layout-maps/stilus.md` and `docs/design/layout-maps/glossary.md`, enforced continuously by `StilusLayoutMapTests` over `D01 T13 §6`'s C++23 `LayoutMapConformance`.
 
-**Fidelity:** Stilus main window: menu bar and every menu, the tool rail, the options bar, and the default panel layout -- the design named on the Design line below, per standards/design-contract.md, and the layout map `docs/design/layout-maps/stilus.md` from `D01 T13 §3` (cited on the Design line once it exists, `D01 T13 §7`); goldens under docs/captures/golden/stilus/main-window/.
-**Design:** docs/design/components/Menu/README.md, docs/design/components/ToolRail/README.md, docs/design/components/OptionsBar/README.md, docs/design/components/Panel/README.md, docs/design/components/Tooltip/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
-**Job:** a user of Illustrator finds each command, tool, panel, and button, its position, and its shortcut where their hands expect them. Consumer: the user; the layout map tests are the developer's consumer.
-**Treatment:** the main window rearranged to the map: menus reordered, relabelled, and rebound; tools regrouped and reordered with their shortcuts; each built tool's options bar in the map's order; the default workspace's panels docked, grouped, and ordered as the map places them, with their buttons in order; `planned` items disabled in place with the `Planned: <ref>` tooltip, `own` items after the reference program's behind a separator, `omitted` items absent; and `StilusLayoutMapTests` over `D01 T13 §6`'s `LayoutMapConformance`. Cheaper substitute that fails the checkpoint: hiding what is not built yet, which moves everything after it.
-**Chrome:** consume the shared `Menu`, `ToolRail`, `OptionsBar`, and panel styles, the docking manager's default layout, and the tooltip style; bind shortcuts through the app's one keymap. Do not build a second command or tool list.
+**Exceed:** Automated C++23 layout-map conformance gate across every menu, tool, options bar, panel, and dialog paired with instant CorelDRAW keymap switching (`D02 T16 §3`), so both Illustrator and CorelDRAW designers hit zero muscle-memory friction on day one.
 
-**Requires:** display-session -- the driven pass that opens every menu, tool, and panel needs an interactive desktop
+**Fidelity:** Stilus main window: menu bar and every menu, tool rail, options bar, default panel layout, and dialogs -- the design named on the Design line below, per standards/design-contract.md, and `docs/design/layout-maps/stilus.md` (`D01 T13 §3`, cited on the Design line once it exists, `D01 T13 §7`); goldens under docs/captures/golden/stilus/main-window/.
+**Design:** docs/design/components/Menu/README.md, docs/design/components/ToolRail/README.md, docs/design/components/OptionsBar/README.md, docs/design/components/Panel/README.md, docs/design/components/Dialog/README.md, docs/design/components/Tooltip/README.md, docs/design/shell-layout.md#stilus-vector -- states: all in spec -- themes: all four -- density: both
+**Job:** an Illustrator user finds every command, tool, panel, button, dialog control, default, and shortcut where their hands expect them. Consumer: the user and `StilusLayoutMapTests`.
+**Treatment:** align Stilus's menus, tool rail, options bars, default panels, and dialogs to `docs/design/layout-maps/stilus.md` and `glossary.md`; bind all shortcuts through `ShortcutManager`; add `StilusLayoutMapTests` using `D01 T13 §6`'s `LayoutSnapshot` and `LayoutMapConformance`; update `docs/user/stilus/` to match. Cheaper substitute that fails the checkpoint: hiding planned items or eyeballing screenshots.
+**Chrome:** consume `isotone::ui` `Menu`, `ToolRail`, `OptionsBar`, `Panel`, `Dialog`, `Tooltip`, and `ShortcutManager`.
 
-- [ ] Reorder and relabel the main menu to the map's Menus part: every top-level menu in the map's order, every item in its position with its label, separators where the map has them, `own` items after the reference program's. Done when: the menu reads top to bottom as the map does.
-- [ ] Rearrange the tool rail to the map's Tools part: groups in order, each group's tools with the default first, each tool's shortcut and Shift cycle, `planned` tools disabled in place with their tooltip. Done when: the rail reads top to bottom as the map does.
-- [ ] Order each built tool's options bar controls as the map's Options bar part does. Done when: the options bar of each built tool reads left to right as the map does.
-- [ ] Make the default workspace the map's Panels part: each built panel docked on its side, in its tab group and order, collapsed or open as mapped, with its buttons in the mapped order and its panel menu items in order; each `planned` panel listed disabled in the Window menu with its owner. Done when: a fresh profile opens with the mapped layout.
-- [ ] Bind every shortcut in the map's Menus, Tools, and Shortcuts parts through the app's keymap, so the shown shortcut and the gesture that fires the command come from one place. Done when: each mapped shortcut fires its command in a driven run of a sample (one per menu and per tool group quoted).
-- [ ] Add `StilusLayoutMapTests`: build a `LayoutSnapshot` from the loaded main window with a fresh profile and assert `LayoutMapConformance` reports no difference from the map. Done when: the test passes, and swapping two tools in a group, or two menu items, fails it with both named (quoted, then restored).
-- [ ] Update the app's user guide pages on the window, menus, and tools, and the shortcuts dialog's list, so they show the map's labels, places, and shortcuts. Done when: a sample of five features reads the same in the window, the dialog, and the guide.
-- [ ] Commit: `"stilus: menus, tools, and panels follow the Illustrator layout map"`
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- opening every menu, tool, panel, and dialog and approving goldens needs an interactive desktop
 
-**Test checkpoint:** Unit test and driven run with evidence: `dotnet test Isotone.slnx --filter "FullyQualifiedName~StilusLayoutMapTests|FullyQualifiedName~MenuAuditTests"` exits 0; moving one tool or menu item fails `StilusLayoutMapTests` naming it (quoted, then restored); a driven pass with a fresh profile opens every top-level menu, selects every built tool, and shows the default panels, and the app's log has 0 `[ERR]` lines; the main window's golden is approved through the visual harness. Cheaper substitute that fails: a screenshot compared by eye with the reference program, which the next layout change silently breaks.
+- [ ] Align Stilus's menus, tool rail, options bars, default workspace panels, dialogs (control order, labels, defaults), terminology (`glossary.md`), and `ShortcutManager` bindings to `docs/design/layout-maps/stilus.md`. Done when: `StilusLayoutMap.WindowAndDialogsMatchIllustratorMap` passes with zero differences, and swapping two tools, two menu items, or two dialog controls fails it naming both.
+- [ ] Update `docs/user/stilus/` window, menu, tool, and dialog pages to match `docs/design/layout-maps/stilus.md`. Done when: a sample of five features matches across the app, shortcuts dialog, and user guide.
+- [ ] Commit: `"stilus: menus, tools, panels, and dialogs follow the Illustrator layout map"`
+
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "StilusLayoutMap|MenuAudit"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0; mutating one tool order, menu order, or dialog control order fails `StilusLayoutMap` naming it (quoted, then restored); driven run via `D01 T22 §2` with a fresh profile opens every top-level menu, tool, default panel, and dialog with 0 `[ERR]` log lines; WARP golden matches `docs/captures/golden/stilus/main-window/` (`D01 T25 §3`). Cheaper substitute that fails: visual comparison by eye without `LayoutMapConformance`.
 
 ## Verification
 
-- [ ] `pwsh scripts/check-all.ps1` -- exits 0: Debug and Release build with warnings as errors, tests pass, TODO gates green
-- [ ] `dotnet test Isotone.slnx` exits 0 with every test class this file added reporting
-- [ ] A driven session of draw, resize, rotate, recolor, copy, paste, align, and undo of each leaves the document equal to its starting file
+- [ ] `pwsh scripts/check-all.ps1` exits 0 across every native preset, sanitizer lane, and Python TODO gate
+- [ ] `ctest --preset x64-release -R "SelectToolUndo|DocumentController|ToolsController|ViewStateController|CommandGroup|ClipboardService|EditMenuCommands|PropertyChangeCommand|MenuAudit|StilusLayoutMap"` exits 0
+- [ ] Driven session of draw, resize, rotate, recolor, copy, paste, align, and undo of each leaves the document equal to its starting file
 - [ ] `python scripts/todo-graph.py validate` clean

@@ -9,8 +9,8 @@ Stilus, the vector editor, imported from Bezier under `src/Stilus/`. Stilus runs
 | TODO | Title | Status |
 | ---- | ----- | :----: |
 | [TODO-01](./TODO-01-stilus-structure.md) | Stilus Layout, Names, and Composition Root | draft |
-| [TODO-02](./TODO-02-stilus-service-triage.md) | Core Service Triage: Wire, Defer, or Delete | draft |
-| [TODO-03](./TODO-03-stilus-editing.md) | Editing Correctness: Undo, Clipboard, and the View Model Split | draft |
+| [TODO-02](./TODO-02-stilus-service-triage.md) | Stilus Native Skeleton, Service Triage, and Core Vector Services | draft |
+| [TODO-03](./TODO-03-stilus-editing.md) | Editing Correctness: Undo, Clipboard, Modular Controllers, and Layout Conformance | draft |
 | [TODO-04](./TODO-04-stilus-documents.md) | Stilus Documents: Save, Fidelity, Export, and Recovery | draft |
 | [TODO-05](./TODO-05-stilus-release.md) | Stilus 0.1.0 | draft |
 | [TODO-06](./TODO-06-stilus-roadmap.md) | Stilus after 0.1.0: Deferral Owners and Accessibility | draft |
@@ -35,7 +35,7 @@ Stilus, the vector editor, imported from Bezier under `src/Stilus/`. Stilus runs
 
 ## In scope
 
-- Everything under `src/Stilus/` and `tests/Isotone.Stilus.Tests/`
+- Everything under `native/stilus/` and `native/tests/stilus/`
 - The Stilus user-facing surfaces, its SVG reader and writer, its exporters, and its release
 
 ## Out of scope

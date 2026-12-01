@@ -9,7 +9,7 @@ The two shared libraries: `isotone::core` (non-UI services, `native/core/`) and 
 | TODO | Title | Status |
 | ---- | ----- | :----: |
 | [TODO-01](./TODO-01-isotone-ui.md) | Isotone.UI: the Shared WPF Library | draft |
-| [TODO-02](./TODO-02-isotone-core.md) | Isotone.Core: Shared Services | draft |
+| [TODO-02](./TODO-02-isotone-core.md) | isotone::core: Shared Services | draft |
 | [TODO-03](./TODO-03-isotone-pixel-engine.md) | Isotone.Core Pixel Engine: Buffers, Resampling, Adjustments, and Bitmap Effects | draft |
 | [TODO-04](./TODO-04-isotone-color-management.md) | Isotone.Core Color Management: ICC Transforms, Proofing, and Bitmap Color Modes | draft |
 | [TODO-05](./TODO-05-isotone-ai.md) | Isotone.Core AI: OpenRouter Client, Keys, Consent, Provenance, and the Brand Kit | draft |
@@ -20,7 +20,7 @@ The two shared libraries: `isotone::core` (non-UI services, `native/core/`) and 
 | [TODO-10](./TODO-10-isotone-automation.md) | Isotone.Core and Isotone.UI Automation: Actions, Scripting, the Automation Server, Extensions, the Command Line, and Batch | draft |
 | [TODO-11](./TODO-11-isotone-media.md) | Isotone.Core Media: Decoding, Playback, Audio, and Encoding for Video and Sound | draft |
 | [TODO-12](./TODO-12-isotone-local-ml.md) | Isotone.Core On-Device Models: ONNX Runtime, the Model Catalog, and the Model Manager | draft |
-| [TODO-13](./TODO-13-isotone-layout-maps.md) | Layout Maps: Menus, Tools, Panels, and Buttons Where an Adobe User Expects Them | draft |
+| [TODO-13](./TODO-13-isotone-layout-maps.md) | Layout Maps: Menus, Tools, Panels, Dialogs, and Terminology Where an Adobe User Expects Them | draft |
 | [TODO-14](./TODO-14-foundation-theming.md) | Foundation: Runtime Theming from the Design Tokens | draft |
 | [TODO-15](./TODO-15-foundation-window.md) | Foundation: a Window with the Isotone Title Bar on the Swap Chain and Partial-Redraw Contract | draft |
 | [TODO-16](./TODO-16-foundation-device-loss.md) | Foundation: Device-Loss Recovery and the WARP Fallback | draft |

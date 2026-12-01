@@ -2,7 +2,7 @@
 schema_version: 1
 id: stilus-documents
 domain: 02-stilus
-status: blocked
+status: draft
 title: "TODO-04 -- Stilus Documents: Save, Fidelity, Export, and Recovery"
 depends_on: []
 frozen: true
@@ -11,194 +11,179 @@ track: N4
 
 # TODO-04 -- Stilus Documents: Save, Fidelity, Export, and Recovery
 
-> **Goal:** A Stilus user's drawing is safe and portable: saving is atomic and never damages the file on disk, closing a changed document asks first, SVG round-trips are proven against committed fixtures, PNG, JPEG, and PDF export produce what the canvas shows, recent files and autosave work, a crash offers recovery, and double-clicking an `.svg` opens it in the running Stilus.
-
-> **Re-plan:** parked until the native re-plan reaches it (docs/plans/2026-10-23-native-replan.md).
+> **Goal:** A Stilus user's drawing is safe and portable: Save and Save As validate serialized SVG before committing through `D01 T19 §1`'s seven-invariant `isotone::core::Save` so a corrupt export or crash never damages the file on disk; closing a changed document asks first; committed SVG fixtures round-trip with Inkscape goldens; native PNG, JPEG, and vector PDF exports render accurately off the UI thread; recent files and encrypted crash-recovery checkpoints protect unsaved work; and double-clicking an `.svg` opens it in the running Stilus instance.
 
 > [!IMPORTANT]
-> **Current state (verified 2026-09-26):** `MainWindowViewModel.Save` and `SaveAs` call `SvgExporter.ExportToFile` directly on the target path, so a crash or full disk mid-write truncates the user's file; `Document.IsDirty` is set false after a save, but nothing prompts on close or exit, and the window title never shows an unsaved marker. `ExportPng`, `ExportJpeg`, `ExportPdf`, and `ExportXaml` only set `StatusText`. `FileOperationsService` (recent files, autosave drafts under `%LOCALAPPDATA%\Bezier\Drafts`) and `ExportService` are referenced by no app code. `SvgImporterTests` and `SvgExporterTests` exist but no committed fixture is round-tripped; the only sample SVGs are `src/Stilus/test.svg` and `src/Stilus/bezier-sample.svg`. The app ignores command-line arguments, so the installer's opt-in `.svg` association (`installer/Stilus.iss`) would start an empty window.
-<!-- claim: count "_svgExporter\.ExportToFile\(Document, (CurrentFilePath|dialog\.FileName)\)" src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 2 -->
-<!-- claim: count "StatusText = \"Export as (PNG|JPEG|PDF|XAML)\.\.\.\";" src/Stilus/Bezier.Desktop/ViewModels/MainWindowViewModel.cs = 4 -->
-<!-- claim: count "Path.Combine\(bezierFolder, \"Drafts\"\)" src/Stilus/Bezier.Core/Services/FileOperationsService.cs = 1 -->
-<!-- claim: count "e\.Args" src/Stilus/Bezier.Desktop/App.xaml.cs = 0 -->
-<!-- claim: exists src/Stilus/Bezier.Tests/SvgImporterTests.cs -->
+> **Current state (verified 2026-12-01):** `native/stilus/` does not exist yet (`D02 T02 §1` creates the native skeleton). The two sample SVG fixtures carried from the Bezier prototype live under `native/tests/fixtures/stilus/svg/` (`bezier-sample.svg` and `test.svg`, moved by `D00 T03 §1`); no Inkscape goldens or Stilus save/export implementations exist yet.
+<!-- claim: absent native/stilus/CMakeLists.txt -->
+<!-- claim: exists native/tests/fixtures/stilus/svg/bezier-sample.svg -->
+<!-- claim: exists native/tests/fixtures/stilus/svg/test.svg -->
+<!-- claim: absent native/tests/fixtures/stilus/svg/goldens -->
 
 ## Inputs
 
 - [`standards/shared.md`](../../standards/shared.md) -- atomic saves, autosave never over the user's file, refusal messages
 - [`standards/stilus.md`](../../standards/stilus.md) -- SVG is the native format; Inkscape is the fidelity reference
-- [`standards/testing.md`](../../standards/testing.md) -- fixtures, goldens, and the fidelity trait
+- [`standards/testing.md`](../../standards/testing.md) -- fixtures, goldens, and format-fidelity proofs
 - [`todo/README.md`](../README.md) -- the frozen-behavior rules this file's save and autosave sections join
-- -> XREF: D01 T02 §5 -- moves this file's atomic writer to `Isotone.Core` when Gesso's save needs it
+- -> XREF: D01 T02 §5 -- proves the suite-wide save-over freeze check and Stilus SVG byte-identity on `D01 T19 §1`'s `isotone::core::Save`
 - -> XREF: D02 T03 §5 -- the menu sweep that needs Close and the exports wired
 - -> XREF: D02 T07 §1 -- the live-object contract whose fixtures extend §2's round trip; `D02 T07 §14` reuses §1's save and §5's recent files
-- -> XREF: D02 T13 §14 -- the PDF writer that replaces §4's `SKDocument` export, keeping `PdfExporterTests` as a regression
+- -> XREF: D02 T13 §14 -- the prepress PDF writer that extends §4's vector PDF export, keeping `PdfExporter.*` as a regression
 - -> XREF: D02 T14 §1 -- SVG options that extend §2's fixtures; `D02 T14 §12`, `§15`, and `§16` extend §3's raster export
 - -> XREF: D02 T16 §5 -- the preferences and welcome screen (`D02 T16 §7`) that drive §5's recent files and recovery
 
 ## Outcome
 
-- Save and Save As write through an atomic writer, and an interrupted save leaves the previous file byte-identical.
+- Save and Save As validate serialized SVG before committing through `D01 T19 §1`'s `isotone::core::Save` (zero app-local atomic writer), and an interrupted or corrupt save leaves the previous file byte-identical and the document open and dirty.
 - The title shows `Stilus - name.svg*` while dirty; New, Open, Close, and Exit on a dirty document ask Save, Don't Save, or Cancel.
-- Committed SVG fixtures round-trip element by element, with Inkscape-rendered goldens beside them.
-- PNG and JPEG export render the document through `SkiaRenderer` at a chosen scale and background; PDF export writes vector PDF through `SKDocument`.
-- File, Open Recent lists the last ten files; autosave writes recovery drafts every two minutes; after a crash, the next start offers each draft.
-- `Stilus.exe path.svg` opens the file, and a second launch hands the path to the running instance.
+- Committed SVG fixtures under `native/tests/fixtures/stilus/svg/` round-trip element by element with reproducible Inkscape-rendered goldens and independent first-import oracles.
+- PNG and JPEG export render off the UI thread through `VectorRenderer` at a chosen scale and background; PDF export writes pure vector PDF with selectable text and one page per artboard.
+- File, Open Recent lists the last 10 files; encrypted crash-recovery checkpoints protect dirty documents via `D01 T19 §3`-`§5` without touching the user's file.
+- `Stilus.exe path.svg` opens the file, and a second launch hands the path to the running instance via `D01 T02 §3`.
 - `todo/README.md` lists Stilus's save path and autosave in the frozen set.
 
 **Adjacency:** list=applicable @ D02 T04 §5; document=applicable @ D02 T04 §4; settings=applicable @ D02 T04 §5; reporting=not-applicable (document info is the status strip's); notifications=applicable @ D02 T04 §3; permissions=applicable @ D02 T04 §1; audit=applicable @ D02 T04 §1; exchange=applicable @ D02 T04 §2; reverse=applicable @ D02 T04 §5
 
-**Adjacency rationale:** Recent files are the list of documents; PDF export is the carried document; the autosave interval is a setting; long exports show progress; a read-only target is the refusal case; every save logs a line; SVG is the exchange format; recovery is the reverse of a crash.
+**Adjacency rationale:** Recent files are the list of documents (§5); PDF export is the carried document (§4); the autosave interval is a setting (§5); long exports show progress notifications (§3); read-only/locked targets are the permissions refusal case (§1); every save logs an audit line (§1); SVG is the exchange format (§2); crash recovery is the reverse of a crash (§5).
 
 ## Implementation Order
 
-| Order | Section | Deliverable                                            | Depends On              | Status |
-| :---: | :-----: | ------------------------------------------------------ | ----------------------- | :----: |
-|   1   |   §1    | Atomic save and dirty tracking                         | D02 T01 §2              |  [ ]   |
-|   2   |   §2    | SVG round-trip fidelity fixtures                       | D02 T01 §1, D00 T03 §1  |  [ ]   |
-|   3   |   §3    | PNG and JPEG export                                    | §2, D02 T03 §2          |  [ ]   |
-|   4   |   §4    | PDF export                                             | §3                      |  [ ]   |
-|   5   |   §5    | Recent files, autosave, and crash recovery             | §1, D01 T02 §2, D01 T02 §1 |  [ ]   |
-|   6   |   §6    | Open from the command line and the .svg association    | §1, D01 T02 §3          |  [ ]   |
+| Order | Section | Deliverable                                            | Depends On                                                          | Status |
+| :---: | :-----: | ------------------------------------------------------ | ------------------------------------------------------------------- | :----: |
+|   1   |   §1    | Atomic save on isotone::core::Save and dirty tracking  | D00 T07 §4, D01 T19 §1, D02 T02 §2, D01 T22 §2, D01 T25 §3          |  [ ]   |
+|   2   |   §2    | SVG round-trip fidelity fixtures                       | D00 T07 §4, D00 T03 §1, D02 T02 §2                                  |  [ ]   |
+|   3   |   §3    | PNG and JPEG export                                    | §2, D02 T03 §2, D01 T18 §1, D01 T22 §2, D01 T25 §3                  |  [ ]   |
+|   4   |   §4    | PDF export                                             | §3, D01 T22 §2, D01 T25 §3                                          |  [ ]   |
+|   5   |   §5    | Recent files, autosave, and crash recovery             | §1, D01 T02 §2, D01 T19 §3, D01 T19 §4, D01 T19 §5, D01 T22 §2, D01 T25 §3 |  [ ]   |
+|   6   |   §6    | Open from the command line and the .svg association    | §1, D01 T02 §3, D01 T22 §2                                          |  [ ]   |
 
 ---
 
-## 1. Atomic Save and Dirty Tracking
+## 1. Atomic Save on isotone::core::Save and Dirty Tracking
 
-Saving over a user's file is the most dangerous thing Stilus does. Today it writes in place, so a crash, a full disk, or an exception halfway through the SVG writer leaves a truncated file and no original. This section makes the save atomic and makes unsaved changes visible and impossible to lose by closing the window. It adds the save path to the frozen set.
+Saving over a user's file is the most critical operation Stilus performs. Both Save and Save As serialize the `VectorDocument` via `SvgExporter`, validate the serialized SVG bytes through `SvgImporter` **before** committing (so a corrupt export never displaces a good original), commit through `D01 T19 §1`'s seven-invariant `isotone::core::Save` (building zero app-local atomic writer), and verify read-back. Dirty tracking and the unsaved-changes prompt protect every close path. This section adds Stilus's save path to the frozen set in `todo/README.md`.
 
-**Freeze check:** Save-over writes to a temp file in the target directory, flushes to disk, and replaces the target with `File.Replace` (a rename when the target does not exist); killing the process after the temp write and before the replace leaves the original byte-identical; a read-only target, a locked target, or a full disk is refused with a message naming the file and the reason, and the document stays open and dirty. Fixture source: `tests/fixtures/stilus/save-over/` (created by this section).
+**Exceed:** Pre-commit structural SVG validation paired with `D01 T19 §1`'s seven-invariant journaled `isotone::core::Save` guarantees neither a crash, power loss, nor a serialization defect can ever displace a good user SVG on disk (stronger than Illustrator's temp-rename save which lacks pre-commit structural validation and durable recovery journals, proved by `StilusSave.CorruptExportNeverDisplacesOriginal`).
 
-**Fidelity:** Stilus main window title and the unsaved-changes prompt -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/, docs/captures/golden/stilus/save-prompt/.
+**Freeze check:** Save and Save As validate serialized SVG before committing through `isotone::core::Save` (`D01 T19 §1`): temp file in target directory, flush of temp/journal/parent directory, non-replacing rename through held handles, and read-back verification; a failed pre-commit validation, interrupted write, read-only target, locked target, or full disk leaves the original byte-identical and the document open and dirty with a refusal message naming the file and reason. Fixture source: `native/tests/fixtures/stilus/save-over/` (created by this section).
+
+**Fidelity:** Stilus main window title and unsaved-changes prompt -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/, docs/captures/golden/stilus/save-prompt/.
 **Design:** docs/design/components/WindowChrome/README.md, docs/design/components/Dialog/README.md, docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Stilus main window title and the unsaved-changes prompt -- docs/captures/stilus/main-window/ for the title; the prompt is new build, no baseline, captured to docs/captures/stilus/save-prompt/. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
 **Job:** a designer can save without risk and cannot lose unsaved work by closing. Consumer: the file on disk and the user.
-**Treatment:** `AtomicFileWriter` in `Isotone.Stilus.Core/IO/`; the title shows `Stilus - <name>*` while dirty; a three-button prompt ("Save changes to <name> before closing?" Save, Don't Save, Cancel) on New, Open, Close, and Exit (including the window close button). Cheaper substitute that fails the checkpoint: a `.bak` copy made before writing in place, which still truncates the target on failure.
-**Chrome:** consume the standard WPF `MessageBox` for the prompt until a shared dialog exists; the theme resources for the title. Do not write a second save path for Save As.
+**Treatment:** `SvgExporter` (`native/stilus/core/svg_exporter.h`/`.cpp`) serializes to a memory buffer, validates via `SvgImporter` (element count and ids match `VectorDocument`) before calling `isotone::core::Save` (`D01 T19 §1`), and verifies read-back after commit; title shows `Stilus - <name>*` while dirty; three-button `isotone::ui` dialog ("Save changes to <name> before closing?" Save, Don't Save, Cancel) guards New, Open, Close, Exit, and window close. Cheaper substitute that fails the checkpoint: replacing the target before validating the SVG, or writing an app-local atomic writer.
+**Chrome:** consume `isotone::ui` `Dialog`, `Button`, `WindowChrome`, and `isotone::core::Save` (`D01 T19 §1`).
 
-**Requires:** display-session -- the driven close-with-unsaved-changes run needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving Save, Save As, and the unsaved-changes prompt and checking goldens needs an interactive desktop
 
-- [ ] Add `Isotone.Stilus.Core/IO/AtomicFileWriter.cs` (`WriteAsync(path, Func<Stream, Task>)`: temp file `.<name>.<guid>.tmp` in the same folder, `FileOptions.WriteThrough`, `Flush(true)`, then `File.Replace` or `File.Move`; temp deleted on failure). Done when: `AtomicFileWriterTests` cover success, interrupted write (a test hook throws after the temp write), read-only target, locked target, and missing folder.
-- [ ] `SvgExporter` gains `Export(VectorDocument, Stream)`; Save and Save As write through `AtomicFileWriter`. Done when: `grep -n "ExportToFile" src/Stilus/Isotone.Stilus.Desktop` prints nothing.
-- [ ] A failed save shows "Could not save <name>: <reason>. Your document is still open and has not been changed on disk." and leaves `IsDirty` true. Done when: a view-model test with a failing writer asserts both.
-- [ ] Dirty tracking: every executed, undone, or redone command marks the document dirty; saving marks it clean; undoing back to the saved state marks it clean (history tracks the save point). Done when: `DirtyTrackingTests` cover all four.
-- [ ] The title binds to name and dirty state; the prompt guards New, Open, Close, Exit, and `Window.Closing`. Done when: a driven run of each path on a dirty document shows the prompt, and Cancel keeps the document.
-- [ ] Log `Saved {Path} ({Bytes} bytes, {ElapsedMs} ms)` and `Save of {Path} failed: {Reason}`. Done when: both appear on a driven run with a read-only target.
-- [ ] Add "Stilus document save path" to the frozen set paragraph in `todo/README.md`. Done when: the paragraph names it with this section's ref.
-- [ ] After the replace, read the saved file back through `SvgImporter` and compare element count and ids with the document; a mismatch shows "Saved <name>, but reading it back failed: <reason>. The document stays open and unsaved." and leaves `IsDirty` true (**Groomed 2026-09-28:** AGENTS.md requires readback). Done when: `AtomicSaveReadbackTests` pass with a writer hook that corrupts the temp file and assert the message, the dirty flag, and a `Save readback of {Path} failed` Warning line.
-- [ ] Commit: `"stilus: atomic save, dirty tracking, and the unsaved-changes prompt"`
+- [ ] Implement `isotone::stilus::SvgExporter` in `native/stilus/core/svg_exporter.h`/`.cpp` and wire both Save and Save As through pre-commit `SvgImporter` validation followed by `isotone::core::Save` (`D01 T19 §1`) with post-commit read-back; a validation or save failure shows `"Could not save <name>: <reason>. Your document is still open and has not been changed on disk."`, leaves the original bytes untouched, and keeps `is_dirty()` true. Done when: `StilusSave.PreCommitValidationAndSaveAsProductionPath`, `StilusSave.CorruptExportNeverDisplacesOriginal`, `StilusSave.ReadOnlyLockedAndFullDiskRefuse`, and `StilusSave.PostCommitReadbackMismatchStaysDirty` pass.
+- [ ] Wire dirty tracking to history save-point (`is_dirty()` clears on save and on undoing back to save point), bind title `Stilus - <name>*`, guard New/Open/Close/Exit/window-close with the three-button prompt, emit structured audit log lines (`Saved {path} ({bytes} bytes, {elapsed_ms} ms)` / `Save of {path} failed: {reason}`), and add "Stilus document save path" to the frozen set in `todo/README.md`. Done when: `StilusSave.DirtyTrackingAndPromptGuards` passes and `todo/README.md` names `D02 T04 §1`.
+- [ ] Commit: `"stilus: atomic SVG save on isotone::core::Save with pre-commit validation and dirty tracking"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `AtomicFileWriterTests` and `DirtyTrackingTests` reporting; the interrupted-write test asserts the fixture's SHA-256 is unchanged; a driven run saves over a read-only copy of `tests/fixtures/stilus/svg/bezier-sample.svg`, sees the refusal message, and the log line is quoted; closing a dirty window shows the prompt (capture committed). Cheaper substitute that fails: writing to a `.bak` first, which the interrupted-write hash assertion catches.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "StilusSave"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 with all five `StilusSave.*` cases passing (corrupt export test confirms original SHA-256 unchanged); driven run via `D01 T22 §2` exercises Save and Save As over a read-only copy of `native/tests/fixtures/stilus/svg/bezier-sample.svg` and closes a dirty window showing the prompt (refusal log line quoted); WARP goldens match `docs/captures/golden/stilus/save-prompt/` (`D01 T25 §3`). Cheaper substitute that fails: validating SVG only after replacing the target, which `CorruptExportNeverDisplacesOriginal` catches.
 
 ## 2. SVG Round-Trip Fidelity Fixtures
 
-SVG is Stilus's native format, so its reader and writer owe a format fidelity proof: open a committed fixture, save it, reopen it, and compare element by element. Inkscape is the reference implementation: each fixture has a PNG golden rendered by Inkscape, and Stilus's rendering of the reopened file is compared against it within a stated tolerance.
+SVG is Stilus's native format, so `SvgImporter` and `SvgExporter` owe a full format-fidelity proof against committed fixtures and reproducible Inkscape goldens.
 
-- [ ] Build the fixture set under `tests/fixtures/stilus/svg/`: the two moved samples plus one small file per feature the importer claims (rect with rx, circle, ellipse, line, polyline, polygon, path with every command letter including arcs, group with transform, linear and radial gradients, text, image by data URI, `use` with `symbol`, `clipPath`, dashed stroke), each authored for this suite (license: GPL-3.0, recorded in the folder README). Done when: the README lists every file and the feature it covers.
-- [ ] Render each fixture with Inkscape (`inkscape --export-type=png --export-dpi=96`, version recorded in `tests/fixtures/stilus/svg/goldens/VERSION.txt`) into `goldens/`. Done when: every fixture has a golden.
-- [ ] Add `SvgRoundTripTests` (`[Trait("Category", "Fidelity")]`): for each fixture, import, export to a stream, re-import, and compare the two models element by element (type, id, geometry within 1e-6, fill, stroke, transform, text content). Done when: every fixture passes, or a failing one is filed through `add-todo` as a new section here with the diff quoted, and its case is marked with a skip reason naming that section.
-- [ ] Add `SvgRenderFidelityTests`: render each re-imported fixture through `SkiaRenderer` to a bitmap and compare with the golden, passing when at most 0.5 percent of pixels differ by more than 8/255 in any channel (tolerance recorded in the test). Done when: the comparison runs for every fixture, with skip reasons naming sections for known gaps.
-- [ ] Record provenance per fixture in `tests/fixtures/stilus/svg/README.md`: source, author, license, and any retained notice for each file, including the two carried over from the Bezier repository (their author read from that repository's history, and `bezier-sample.svg`'s Adobe Illustrator 30.0 export comment), rather than calling the whole set suite-authored. Done when: every fixture's row names all four. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR2
-- [ ] Make the checkpoint unable to pass on skips: every capability the importer claims has a passing case, and a skipped case is allowed only for a feature the importer does not claim, with its owning section named. Done when: the quoted per-fixture list has no skip on a claimed capability. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR3
-- [ ] Give `SvgRenderFidelityTests` the same `[Trait("Category", "Fidelity")]` as `SvgRoundTripTests`, so the checkpoint's filter runs both. Done when: the filtered run lists cases from both classes. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR4
-- [ ] Add an independent oracle to the round trip: assert each fixture's expected contents on the first import (element count, types, ids, the key geometry and paint values listed beside the fixture), and assert the gradient stops, dash pattern, clip reference, `use` target, and embedded image bytes for the fixtures that carry them, so information the importer drops on both imports cannot pass. Done when: deleting one gradient stop from the importer fails the gradient fixture. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR5 D00-T03-S1-PR6
-- [ ] Make the goldens reproducible: `tests/fixtures/stilus/svg/goldens/render.ps1` renders every golden with the recorded Inkscape version at a fixed size, 96 DPI, an opaque white background, and the fonts the fixtures name (installed or embedded), and the Skia comparison renders under the same conditions. Done when: rerunning the script reproduces every committed golden byte for byte. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR7
-- [ ] Protect small features the whole-image allowance would tolerate losing: for the thin-stroke, small-symbol, and clipping fixtures, compare a named region at a stricter tolerance in addition to the whole image. Done when: removing the clip from the clipping fixture fails its region check. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR8
-- [ ] Add one composed fixture combining nested transforms, inherited styles, a gradient, a clip path, and a reused symbol, round-tripped and rendered like the others. Done when: it passes both classes. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR9
-- [ ] Discover fixtures from the folder in both classes and fail when a fixture has no golden or a golden has no fixture, so a new file cannot escape coverage. Done when: adding an SVG without a golden fails the run. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR10
-- [ ] On a failure, write the exported SVG, the actual render, and a difference image under the test results folder, and name their paths in the failure message. Done when: a forced failure leaves all three files. -> SOURCE: plan-review-D00-T03-s1-2026-10-22 D00-T03-S1-PR11
-- [ ] Commit: `"stilus: prove SVG round trips and rendering against committed fixtures"`
+**Exceed:** Automated Inkscape-oracle SVG round-trip + region-level render fidelity suite with independent first-import element oracles running on every native preset (catching silent SVG attribute or render drift before release, unlike ad-hoc visual spot checks).
 
-**Test checkpoint:** `dotnet test Isotone.slnx --filter "Category=Fidelity"` exits 0 and prints one result per fixture for both test classes (quote the per-fixture list, including any skip with its section ref); editing the exporter to drop `transform` attributes makes the group fixture fail. Cheaper substitute that fails: asserting the reopened file "has elements", which the transform mutation passes.
+**Fidelity:** no surface of its own (format fidelity fixture set and GoogleTest suite).
+**Needs:** Windows host (build/test)
+
+- [ ] Build the fixture set under `native/tests/fixtures/stilus/svg/`: keep `bezier-sample.svg` and `test.svg` with full provenance in `native/tests/fixtures/stilus/svg/README.md` (source, author, license, retained Illustrator 30.0 generator comment), add one small GPL-3.0 file per claimed feature (rect with rx, circle, ellipse, line, polyline, polygon, path with every command including arcs, group with transform, linear/radial gradients, text, data-URI image, `use`+`symbol`, `clipPath`, dashed stroke) plus one composed fixture combining nested transforms, inherited styles, gradient, clip path, and reused symbol. Done when: `README.md` records provenance for every fixture and `SvgRoundTrip` discovers fixtures from the folder failing on any missing golden or orphan golden.
+- [ ] Add `native/tests/fixtures/stilus/svg/goldens/render.ps1` and `VERSION.txt` rendering every fixture deterministically with pinned Inkscape (`--export-type=png --export-dpi=96`, fixed size, opaque white background, known fonts) into `native/tests/fixtures/stilus/svg/goldens/`. Done when: re-running `render.ps1` reproduces every committed golden byte for byte.
+- [ ] Add `SvgRoundTrip.*` (independent oracle asserting expected element count, types, ids, geometry within `1e-6`, gradient stops, dash patterns, clip refs, `use` targets, and embedded image bytes on first import, then export -> re-import -> element-by-element comparison; zero skips on claimed capabilities) and `SvgRenderFidelity.*` (comparing `VectorRenderer` output against Inkscape goldens within 0.5% pixels differing by > 8/255, plus strict named-region checks for thin-stroke, small-symbol, and clipping; failure writes exported SVG, actual render, and diff PNG under `build/test-results/`). Done when: `ctest --preset x64-release -R "SvgRoundTrip|SvgRenderFidelity"` passes all fixtures, deleting one gradient stop or dropping `transform` fails the corresponding fixture, and removing a clip fails its region check.
+- [ ] Commit: `"stilus: prove SVG round trips and rendering against committed fixtures and Inkscape goldens"`
+
+**Test checkpoint:** Format fidelity proof, input safety, and fuzzing: `ctest --preset x64-release -R "SvgRoundTrip|SvgRenderFidelity|fuzz.stilus_svg"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 printing every fixture with zero skips on claimed capabilities (quoted); mutating `SvgExporter` to drop `transform` fails the group fixture and removing a gradient stop fails the gradient fixture (quoted, then restored). Cheaper substitute that fails: asserting only that the reopened SVG is non-empty.
 
 ## 3. PNG and JPEG Export
 
-Raster export is how most vector work leaves the editor. `SkiaRenderer` already draws the document; export renders it off-screen at a chosen scale with a chosen background and encodes it. `ExportService` holds option types and dimension math and is wired here.
+Off-UI-thread raster export rendering through `VectorRenderer` (`D02 T02 §2`) at 1x, 2x, 3x, or custom width with transparent or white background (JPEG always opaque), encoding PNG via Impossible SDK `png` part and JPEG via a registered GPL-3.0-compatible native library (`docs/dev/native-libraries.md` + `native/vcpkg.json` or SDK part), and writing through `isotone::core::Save` (`D01 T19 §1`).
 
-**Fidelity:** Export dialog -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/export-raster/.
+**Exceed:** Live real-time file-size estimate and 1:1 zoomed quality preview inside the Export dialog rendered asynchronously off the UI thread, plus multi-threaded export faster than Illustrator on `bezier-sample.svg` at 2x (proved by `RasterExporter.TwoXExportBenchmark`).
+
+**Fidelity:** Export raster dialog -- the design named on the Design line below, per standards/design-contract.md, and `docs/design/layout-maps/stilus.md`; goldens under docs/captures/golden/stilus/export-raster/.
 **Design:** docs/design/components/Dialog/README.md, docs/design/components/NumberBox/README.md, docs/design/components/ComboBox/README.md, docs/design/components/Slider/README.md, docs/design/components/Checkbox/README.md, docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Export dialog -- new build, no baseline; captured to docs/captures/stilus/export-raster/. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can export the document or the selection as PNG or JPEG at 1x, 2x, 3x, or a custom width, with a transparent or white background (JPEG always opaque). Consumer: the exported file.
-**Treatment:** File, Export, PNG or JPEG opens a small dialog (scale or width, background, JPEG quality 1 to 100, "selection only" when there is one) then a save dialog; export renders off the UI thread with a progress bar and Cancel for renders over one second, and writes through `AtomicFileWriter`. Cheaper substitute that fails the checkpoint: `RenderTargetBitmap` of the on-screen canvas, which exports the zoom level and the UI overlays.
-**Chrome:** consume `SkiaRenderer`, the theme resources, and `AtomicFileWriter`. Do not add a second renderer for export.
+**Job:** a designer can export the document or selection as PNG or JPEG at chosen scale, background, and quality with progress and cancellation. Consumer: the exported image file.
+**Treatment:** `File > Export > PNG/JPEG` opens `RasterExportDialog` (scale/width, background, JPEG quality 1 to 100, selection-only toggle, live file-size/quality preview, options persisted in `StilusSettings` under `stilus.export.raster.*`), renders on `D01 T18 §1` background task with progress notification and Cancel (no partial file left), writes via `isotone::core::Save`, and refuses read-only/locked targets leaving original byte-identical. Cheaper substitute that fails the checkpoint: screenshotting the visible zoomed canvas.
+**Chrome:** consume `isotone::ui` dialog controls, `VectorRenderer`, `D01 T18 §1` tasks, and `isotone::core::Save`.
 
-**Requires:** display-session -- driving the export dialog needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving `RasterExportDialog` and checking goldens needs an interactive desktop
 
-- [ ] Add `RasterExporter` in `Isotone.Stilus.Desktop/Services/` (document or selection, scale, background, format, quality) rendering to an `SKSurface` and encoding with `SKImage.Encode`. Done when: `RasterExporterTests` render the fixture set at 2x and compare against the Inkscape goldens rendered at 192 DPI within the §2 tolerance.
-- [ ] Add `RasterExportDialog` and its view model; remember the last options in settings (`Stilus.Export.Raster.*`). Done when: the options survive a restart.
-- [ ] Wire `ExportPng` and `ExportJpeg`; long renders show progress and can be cancelled (the partial file is never written). Done when: a cancel test asserts no file exists.
-- [ ] Log `Exported {Format} {Path} ({Width}x{Height})`. Done when: the line appears on a driven run.
-- [ ] Update the Stilus user guide export page. Done when: the page documents every option.
-- [ ] Refuse a read-only or locked export target with "Could not export <name>: <reason>." and leave it byte-identical (**Groomed 2026-09-28:**). Done when: `RasterExporterTests.ReadOnlyTarget_Refuses` asserts the message and hash.
-- [ ] Commit: `"stilus: PNG and JPEG export through the Skia renderer"`
+- [ ] Add `isotone::stilus::RasterExporter` in `native/stilus/core/services/raster_exporter.h`/`.cpp` (registering any new native JPEG codec in `docs/dev/native-libraries.md` and `native/vcpkg.json` with `native-deps-lint.py` and `check-native-advisories.py` clean), rendering off the UI thread with cancellation, read-only/locked refusal (`"Could not export <name>: <reason>."`), and structured logging (`Exported {format} {path} ({width}x{height})`). Done when: `RasterExporter.MatchesInkscape192DpiGoldens`, `RasterExporter.CancelLeavesNoFile`, `RasterExporter.ReadOnlyTargetRefuses`, and `RasterExporter.TwoXExportBenchmark` pass.
+- [ ] Add `RasterExportDialog` conforming to `docs/design/layout-maps/stilus.md` with live size/quality preview and `StilusSettings` persistence (`stilus.export.raster.*`), wire `ExportPng` and `ExportJpeg` in `CommandRegistry`, and update `docs/user/stilus/`. Done when: options survive restart, WARP golden matches `docs/captures/golden/stilus/export-raster/` (`D01 T25 §3`), and user guide documents every option.
+- [ ] Commit: `"stilus: native off-thread PNG and JPEG export"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `RasterExporterTests` reporting per-fixture pixel comparisons; a driven export of `bezier-sample.svg` at 2x produces a PNG of exactly twice the document size (quote the dimensions from the file header) with a transparent background; capture of the dialog committed. Cheaper substitute that fails: exporting the visible canvas.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "RasterExporter"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including 192 DPI Inkscape golden comparisons and `TwoXExportBenchmark` (quoted); driven run via `D01 T22 §2` exports `bezier-sample.svg` at 2x verifying exact 2x PNG header dimensions and transparent background; WARP golden matches `docs/captures/golden/stilus/export-raster/` (`D01 T25 §3`). Cheaper substitute that fails: exporting the zoomed viewport bitmap.
 
 ## 4. PDF Export
 
-PDF is the document a designer sends to a printer or a client. SkiaSharp's `SKDocument.CreatePdf` records canvas drawing as vector PDF, so the same `SkiaRenderer` calls produce it: paths stay paths, text stays text where the font can be embedded.
+Pure vector PDF export (`isotone::stilus::PdfExporter`) writing one page per artboard (at 1 px = 0.75 pt) with native vector path operators, selectable text objects with embedded font subsets, and Title/Creator metadata, through `isotone::core::Save` (`D01 T19 §1`). `D02 T13 §14` later extends this writer with spot colors, separations, and PDF/X while keeping `PdfExporter.*` as a regression.
 
-**Fidelity:** Export PDF dialog -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/export-pdf/.
+**Exceed:** Sub-50 ms pure-vector PDF generation with zero rasterization of vector paths or text and built-in pre-commit verification of page boxes and text objects (proved by `PdfExporter.PureVectorUnder50Ms`).
+
+**Fidelity:** Export PDF dialog -- the design named on the Design line below, per standards/design-contract.md, and `docs/design/layout-maps/stilus.md`; goldens under docs/captures/golden/stilus/export-pdf/.
 **Design:** docs/design/components/Dialog/README.md, docs/design/components/ComboBox/README.md, docs/design/components/Checkbox/README.md, docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: Export PDF dialog -- new build, no baseline; captured to docs/captures/stilus/export-pdf/. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can export the document as a vector PDF, one page per artboard. Consumer: the PDF file and whoever opens it.
-**Treatment:** File, Export, PDF writes one page per artboard (the document bounds when there is none) at the artboard's size in points (1 px = 0.75 pt), embeds fonts that permit embedding, and sets title and creator metadata. Cheaper substitute that fails the checkpoint: a PDF wrapping a PNG, which the text-extraction check catches.
-**Chrome:** consume `SkiaRenderer` and `AtomicFileWriter`. Do not add a PDF library.
+**Job:** a designer can export a multi-artboard document as crisp, selectable-text vector PDF. Consumer: the PDF file and downstream viewers/printers.
+**Treatment:** `PdfExporter` writes PDF 1.7 vector content streams (paths as `m/l/c/f/S`, text as `BT/Tj/ET` with embedded subsetted fonts, one page per artboard or document bounds, Title/Creator metadata) via `isotone::core::Save` with cancellation and read-only/locked refusal (`"Could not export <name>: <reason>."`); `PdfExportDialog` selects all or current artboard. Cheaper substitute that fails the checkpoint: wrapping a raster PNG inside a PDF.
+**Chrome:** consume `isotone::ui` dialog controls and `isotone::core::Save`.
 
-**Requires:** display-session -- driving the PDF export and opening the result needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- driving `PdfExportDialog` and checking goldens needs an interactive desktop
 
-- [ ] Add `PdfExporter` using `SKDocument.CreatePdf` with `SKDocumentPdfMetadata` (Title from the file name, Creator "Stilus <version>"). Done when: `PdfExporterTests` export the text fixture and assert the PDF contains the text as a text object (the string appears in the decompressed content stream, parsed with a minimal reader in the test) and that page size equals the artboard size in points.
-- [ ] Wire `ExportPdf` through the same options pattern as §3 (artboards: all or current). Done when: a two-artboard document exports two pages.
-- [ ] Update the Stilus user guide export page. Done when: PDF is documented.
-- [ ] Log `Exported PDF {Path} ({Pages} pages)` and refuse a read-only, locked, or full-disk target with "Could not export <name>: <reason>." leaving any existing file byte-identical; a cancelled export writes nothing (**Groomed 2026-09-28:**). Done when: `PdfExporterTests` assert the line, the refusal, and the unchanged SHA-256 of a read-only target.
-- [ ] Commit: `"stilus: vector PDF export with one page per artboard"`
+- [ ] Add `isotone::stilus::PdfExporter` (`native/stilus/core/services/pdf_exporter.h`/`.cpp`) writing pure vector PDF with one page per artboard, selectable text objects, Title/Creator metadata, cancellation (no partial file), read-only/locked refusal leaving original byte-identical, and structured logging (`Exported PDF {path} ({pages} pages)`). Done when: `PdfExporter.ContainsSelectableTextAndExactPageBoxes`, `PdfExporter.TwoArtboardsExportTwoPages`, `PdfExporter.ReadOnlyRefusesAndCancelWritesNothing`, and `PdfExporter.PureVectorUnder50Ms` pass.
+- [ ] Add `PdfExportDialog` conforming to `docs/design/layout-maps/stilus.md`, wire `ExportPdf` in `CommandRegistry`, and update `docs/user/stilus/`. Done when: WARP golden matches `docs/captures/golden/stilus/export-pdf/` (`D01 T25 §3`) and user guide documents PDF export.
+- [ ] Commit: `"stilus: pure vector PDF export with one page per artboard"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `PdfExporterTests` reporting; a driven export opened in a PDF viewer shows vector edges at 800 percent zoom and selectable text (capture committed); the page size read from the file matches. Cheaper substitute that fails: rasterizing to PDF.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "PdfExporter"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 verifying decompressed PDF text objects, artboard page sizes, refusal/cancel safety, and `< 50 ms` speed (quoted); driven run via `D01 T22 §2` exports a multi-artboard document cleanly; WARP golden matches `docs/captures/golden/stilus/export-pdf/` (`D01 T25 §3`). Cheaper substitute that fails: rasterizing pages into PDF images, which the content-stream text assertion catches.
 
 ## 5. Recent Files, Autosave, and Crash Recovery
 
-A designer who loses an hour to a crash stops using the app. Autosave writes a recovery draft of each dirty document on an interval, to the app's data folder and never over the user's file; the next start after a crash offers what it found. Recent files make the work findable again. `FileOperationsService` has recent-file and draft code; this section wires it onto the `Isotone.Core` settings store and app-data paths. Autosave joins the frozen set.
+Recent files (`stilus.recent_files`, max 10) and encrypted crash-recovery checkpoints built directly on `D01 T19 §3`-`§5` (`SecondaryStore` AES-GCM encrypted checkpoints, retirement, and startup recovery) and `StilusSettings` (`stilus.autosave.interval_minutes`, default 2), never writing over the user's original file. Joins the frozen set in `todo/README.md`.
 
-**Freeze check:** Autosave writes only to `%LOCALAPPDATA%\Rizonesoft\Stilus\recovery\` through `AtomicFileWriter`, never to the document's own path; a draft is deleted only after a successful save of its document or an explicit Discard in the recovery prompt; killing the process during an autosave leaves the previous draft readable. Fixture source: `tests/fixtures/stilus/save-over/`.
+**Exceed:** AES-GCM encrypted crash-recovery checkpoints via `D01 T19 §3` that keep zero plaintext artwork on disk in recovery folders and recover cleanly within 200 ms on restart without ever touching the user's original SVG (beating unencrypted temp-file autosave systems, proved by `StilusRecovery.EncryptedCheckpointAndFastRestart`).
 
-**Fidelity:** File, Open Recent submenu and the recovery prompt -- the design named on the Design line below, per standards/design-contract.md; goldens under docs/captures/golden/stilus/main-window/, docs/captures/golden/stilus/recovery/.
+**Freeze check:** Autosave writes encrypted checkpoints only under `AppFolders::recovery()` via `D01 T19 §3`-`§4`, never to the user's document path; a checkpoint is retired only after a successful save or explicit Discard in the recovery dialog; killing the process mid-checkpoint leaves the previous checkpoint recoverable and the original file byte-identical. Fixture source: `native/tests/fixtures/stilus/save-over/`.
+
+**Fidelity:** File, Open Recent submenu and Recovery dialog -- the design named on the Design line below, per standards/design-contract.md, and `docs/design/layout-maps/stilus.md`; goldens under docs/captures/golden/stilus/main-window/, docs/captures/golden/stilus/recovery/.
 **Design:** docs/design/components/Menu/README.md, docs/design/components/Dialog/README.md, docs/design/components/ListTree/README.md, docs/design/components/Button/README.md -- states: all in spec -- themes: all four -- density: both
-**Corrected 2026-09-27:** the design contract (`standards/design-contract.md`, operator decisions that day: "Exact tokens + ±1 DIP geometry + approved goldens", golden sign-off by the review panel only) replaces the capture comparison. The Fidelity line said: File, Open Recent submenu and the recovery prompt -- docs/captures/stilus/main-window/ for the menu; the recovery prompt is new build, no baseline, captured to docs/captures/stilus/recovery/. The source is now the design named on the Design line; the captures under `docs/captures/stilus/` are before records only, and the approved renders land under `docs/captures/golden/stilus/`.
-**Job:** a designer can reopen recent work in two clicks and get back unsaved work after a crash. Consumer: the user; the drafts' consumer is the recovery prompt.
-**Treatment:** Open Recent lists up to 10 files (missing ones shown disabled with "(not found)" and removable), with Clear Recent; autosave every 2 minutes (a setting, 0 turns it off) of dirty documents only; on start, if drafts exist from a session that did not exit cleanly, a dialog lists each (name, time, size) with Recover, Discard, and Later. Cheaper substitute that fails the checkpoint: saving the user's file automatically, which violates the freeze check.
-**Chrome:** consume the `Isotone.Core` settings store and app-data paths, `AtomicFileWriter`, and the theme. Do not keep `FileOperationsService`'s own paths.
+**Job:** a designer can reopen recent drawings in two clicks and recover unsaved work safely after a crash. Consumer: the user and the recovery dialog.
+**Treatment:** `File > Open Recent` lists up to 10 paths (missing paths shown disabled with "(not found)" and removable, plus Clear Recent) stored in `StilusSettings`; `AutosaveService` writes encrypted checkpoints of dirty documents on `stilus.autosave.interval_minutes` (0 disables) via `D01 T19 §3`-`§4`; startup recovery dialog lists drafts (name, time, size) with Recover, Discard, and Later; adds "Stilus autosave and recovery" to the frozen set in `todo/README.md`. Cheaper substitute that fails the checkpoint: autosaving over the user's document path or storing plaintext drafts.
+**Chrome:** consume `isotone::core::AppFolders`, `StilusSettings`, `D01 T19 §3`-`§5`, and `isotone::ui` dialog/menu controls.
 
-**Requires:** display-session -- the kill-and-recover drive needs an interactive desktop
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- the kill-and-recover drive and golden checks need an interactive desktop
 
-- -> XREF: D00 T02 §9 -- gives `FileOperationsService` its app-data folder through a constructor
-- [ ] Move `FileOperationsService`'s recent-file list onto `StilusSettings` (`Stilus.RecentFiles`, max 10) and its draft folder onto `AppDataPaths.Recovery`. Done when: `grep -n "LocalApplicationData" src/Stilus` prints nothing (**Corrected 2026-09-28:** `AssetLibraryService`, deferred to `D02 T06 §11`, also reads `LocalApplicationData`; this section routes its default folder through `AppDataPaths` too, so the grep holds).
-- [ ] Wire File, Open Recent (with Clear Recent) and add each opened or saved file to the list. Done when: `RecentFilesTests` cover ordering, the cap, and missing files.
-- [ ] Add `AutosaveService` (timer, dirty documents only, `AtomicFileWriter`, a session marker file deleted on clean exit) and the `Stilus.Autosave.IntervalMinutes` setting (default 2). Done when: `AutosaveServiceTests` cover interval, clean-document skip, and draft deletion after save.
-- [ ] Add the recovery dialog shown at startup when a stale session marker and drafts exist. Done when: a driven kill-and-restart offers the draft and Recover opens it dirty and untitled-with-original-name.
-- [ ] Log each autosave at Debug and each recovery action at Information. Done when: the lines appear in a driven run.
-- [ ] Add "Stilus autosave and recovery" to the frozen set in `todo/README.md`. Done when: the paragraph names it with this section's ref.
-- [ ] Commit: `"stilus: recent files, autosave drafts, and crash recovery"`
+- -> XREF: D00 T02 §9 -- superseded C# test app-data isolation row (kept as history; native test root isolation comes from `D01 T27 §1`)
+- [ ] Implement `RecentFilesService` (`stilus.recent_files`, max 10, missing-file handling, Clear Recent) and `AutosaveService` over `D01 T19 §3`-`§4` (`SecondaryStore` encrypted checkpoints, `stilus.autosave.interval_minutes` default 2, Debug log per checkpoint, Information log per recovery action) and add "Stilus autosave and recovery" to `todo/README.md`. Done when: `RecentFiles.OrderingCapAndMissingFiles`, `StilusRecovery.EncryptedCheckpointAndFastRestart`, and `StilusRecovery.CleanDocumentSkippedAndRetiredAfterSave` pass.
+- [ ] Add `RecoveryDialog` conforming to `docs/design/layout-maps/stilus.md` shown on startup when unretired crash checkpoints exist; prove kill-and-restart recovery with original file SHA-256 unchanged. Done when: driven kill-and-restart run offers the draft, Recover restores the drawn shape dirty/untitled-with-original-name, and WARP golden matches `docs/captures/golden/stilus/recovery/` (`D01 T25 §3`).
+- [ ] Commit: `"stilus: recent files, encrypted autosave checkpoints, and crash recovery"`
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with `RecentFilesTests` and `AutosaveServiceTests` reporting; a driven run draws a shape, waits for the autosave line in the log, kills `Stilus.exe` with `Stop-Process -Force`, restarts, and the recovery dialog offers the draft; Recover shows the shape; the original file on disk is unchanged (SHA-256 before and after quoted). Cheaper substitute that fails: autosaving to the document path.
+**Test checkpoint:** Unit test, driven run with evidence, and golden render: `ctest --preset x64-release -R "RecentFiles|StilusRecovery"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 confirming zero plaintext on disk and `< 200 ms` recovery; driven run via `D01 T22 §2` draws a shape, waits for the checkpoint log line, terminates `Stilus.exe`, restarts, recovers the shape, and verifies the original file's SHA-256 is unchanged (quoted); WARP golden matches `docs/captures/golden/stilus/recovery/` (`D01 T25 §3`). Cheaper substitute that fails: autosaving onto the document path or writing unencrypted drafts.
 
 ## 6. Open from the Command Line and the .svg Association
 
-The installer offers an `.svg` association that starts `Stilus.exe "%1"`; today Stilus ignores its arguments, so the association opens an empty window. With the shared single-instance service, a second launch with a path hands it to the running window.
+`Stilus.exe <path.svg>` opens valid `.svg` arguments directly, forwards second-launch paths to the running instance via `D01 T02 §3`'s `isotone::core::SingleInstance` over Impossible SDK IPC, and refuses missing, locked, corrupt, or non-SVG files cleanly without touching the active document.
 
-- [ ] `App.OnStartup` reads `e.Args`; each existing `.svg` path opens (the first into the startup document, further ones as the multi-document work allows: until tabs exist, the first opens and the rest are listed in a message naming `D02 T06 §7`). Done when: `Stilus.exe tests\fixtures\stilus\svg\bezier-sample.svg` opens the sample.
-- [ ] Use `Isotone.Core` single instance: a second launch forwards its paths and exits; the running window activates and opens the first path through the dirty prompt. Done when: a driven second launch opens the file in the first window and only one `Stilus` process remains.
-- [ ] A path that does not exist or is not SVG shows "Stilus cannot open <path>: <reason>." and logs a Warning. Done when: a driven launch with a `.txt` path shows the message.
-- [ ] File, Open refuses a malformed, locked, or non-SVG file with the same "Stilus cannot open <path>: <reason>." message and a Warning line, leaving the current document untouched (**Groomed 2026-09-28:** the dialog path caught everything into a bare message box). Done when: `OpenFailureTests` cover a truncated SVG, a locked file, and a PNG renamed `.svg`.
-- [ ] Commit: `"stilus: open files from the command line and the .svg association"`
+**Exceed:** Sub-50 ms Explorer double-click hand-off to a running Stilus instance over Impossible SDK IPC with full input validation before touching the open canvas (proved by `StartupArguments.ForwardingLatencyUnder50Ms`).
 
-**Requires:** display-session -- the driven second-launch run needs an interactive desktop
+**Fidelity:** no surface of its own (CLI startup, IPC forwarding, and open refusal path).
+**Needs:** Windows host (build/test)
+**Requires:** display-session -- the driven second-launch forwarding run needs an interactive desktop
 
-**Test checkpoint:** `dotnet test Isotone.slnx` exits 0 with a `StartupArgumentsTests` class for path filtering; a driven run launches Stilus, then launches it again with the sample path: one process remains (`Get-Process Stilus` count 1) and the sample is open (log line quoted); after installing with the association task, double-clicking an `.svg` in Explorer opens it. Cheaper substitute that fails: opening a second window per file.
+- [ ] Wire `Stilus.exe` command-line argument handling and `isotone::core::SingleInstance` (`D01 T02 §3`): open the first valid `.svg` (listing extra paths with `D02 T06 §7` until document tabs exist), forward second-launch paths to the running window (activating it and prompting if dirty), and refuse missing, locked, truncated, or non-SVG files (both CLI and `File > Open`) with `"Stilus cannot open <path>: <reason>."` and a Warning log line leaving the current document untouched. Done when: `StartupArguments.FiltersAndForwardsPaths`, `StartupArguments.ForwardingLatencyUnder50Ms`, and `OpenFailure.TruncatedLockedAndDisguisedPngRefused` pass.
+- [ ] Commit: `"stilus: open SVG files from CLI and single-instance association forwarding"`
+
+**Test checkpoint:** Unit test and driven run with evidence: `ctest --preset x64-release -R "StartupArguments|OpenFailure"` (and `x64-asan`, `arm64-release`, `arm64-asan`) exits 0 including `< 50 ms` forwarding latency (quoted); driven run via `D01 T22 §2` launches `Stilus.exe`, launches it a second time with `native/tests/fixtures/stilus/svg/bezier-sample.svg`, verifies exactly one `Stilus` process remains and the file opened (log line quoted), and verifies a `.txt` path shows the refusal message without disturbing the open document. Cheaper substitute that fails: spawning a second process per file or silently swallowing malformed inputs.
 
 ## Verification
 
-- [ ] `pwsh scripts/check-all.ps1` -- exits 0: Debug and Release build with warnings as errors, tests pass, TODO gates green
-- [ ] `dotnet test Isotone.slnx --filter "Category=Fidelity"` passes every SVG fixture or names the section owning each skip
+- [ ] `pwsh scripts/check-all.ps1` exits 0 across every native preset, sanitizer lane, and Python TODO gate
+- [ ] `ctest --preset x64-release -R "StilusSave|SvgRoundTrip|SvgRenderFidelity|RasterExporter|PdfExporter|RecentFiles|StilusRecovery|StartupArguments|OpenFailure"` exits 0
 - [ ] The freeze checks of §1 and §5 pass on the committed fixtures
 - [ ] `todo/README.md` lists both frozen behaviors
 - [ ] `python scripts/todo-graph.py validate` clean
