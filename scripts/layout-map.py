@@ -477,7 +477,8 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
         parts.add("Panels")
     if "shortcuts" in w:
         parts.add("Shortcuts")
-    if has_main_menu or (k in ("command", "adjustment", "filter", "filter-option", "effect") and not parts):
+    has_other_menu = "menu" in w and "panel menu" not in w and "context menu" not in w
+    if has_main_menu or ((has_other_menu or k in ("command", "adjustment", "filter", "filter-option", "effect")) and not parts):
         parts.add("Menus")
     return parts
 
@@ -2708,6 +2709,15 @@ def run_self_test() -> int:
         check_case(
             "panel-font-menus-in-menus-fails",
             rc == 1 and any("wrong-inventory-part" in e and "AI-0407" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # 4c. Standalone menu behavior (AI-1250, 'Font menu') still enters coverage and fails if omitted
+        font_menu_inv = BASE_INVENTORY + "| `AI-1250` | Adobe Fonts activation | behavior | Font menu |\n"
+        rc, errs, _ = run_on(valid_txt, inv_text=font_menu_inv)
+        check_case(
+            "standalone-font-menu-enters-coverage",
+            rc == 1 and any("missing-inventory-id" in e and "AI-1250" in e for e in errs),
             f"errs={errs}",
         )
 
