@@ -13926,14 +13926,16 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                       (rc_pre, "0 fatal" in out_pre), (0, True))
                 (cli_root / "docs" / "design" / "layout-maps" / "stilus.md").write_text("# Stilus\n", encoding="utf-8")
                 rc_fail, out_fail = _run_cli_validate()
+                fail_lines = [ln for ln in out_fail.splitlines() if ln.startswith("FATAL ")]
                 check(
                     "layout-map CLI: cmd_validate exits 1 and names BOTH menu (§1) and dialog (§2) when uncited",
                     (
                         rc_fail,
-                        "FATAL" in out_fail and ": §1 " in out_fail and "stilus.md" in out_fail,
-                        "FATAL" in out_fail and ": §2 " in out_fail and "stilus.md" in out_fail,
+                        len(fail_lines),
+                        any("TODO-01-stilus.md:" in ln and ": §1 " in ln and "does not cite `docs/design/layout-maps/stilus.md`" in ln for ln in fail_lines),
+                        any("TODO-01-stilus.md:" in ln and ": §2 " in ln and "does not cite `docs/design/layout-maps/stilus.md`" in ln for ln in fail_lines),
                     ),
-                    (1, True, True),
+                    (1, 2, True, True),
                 )
                 _write_cli_stilus(_right_cite)
                 rc_ok, out_ok = _run_cli_validate()
