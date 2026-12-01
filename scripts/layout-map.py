@@ -516,6 +516,20 @@ def normalize_label(text: str) -> str:
     return s.lower()
 
 
+def strip_panel_prefix(panel_name: str, feature: str) -> str:
+    """Strip a leading parent-panel prefix ('Panel: X', 'Panel options: X', or 'Panel X') from a panel child feature."""
+    pn = panel_name.strip()
+    ft = feature.strip()
+    if not pn or not ft:
+        return ft
+    colon_m = re.match(rf"^{re.escape(pn)}[^:]*:\s*(.+)$", ft, flags=re.IGNORECASE)
+    if colon_m:
+        return colon_m.group(1).strip()
+    if ft.lower().startswith(f"{pn.lower()} "):
+        return ft[len(pn) + 1 :].strip()
+    return ft
+
+
 def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: str = "", item_kind: str = "") -> bool:
     on = normalize_label(our_label)
     rn = normalize_label(ref_val)
@@ -524,12 +538,11 @@ def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: s
             fn = normalize_label(inv_feature)
             if on == fn:
                 return True
-            # Allow omitting ONLY the leading parent-panel prefix (e.g. 'Magic Wand tolerance' -> 'Tolerance'),
-            # never an arbitrary trailing noun (e.g. 'Make/Release/Expand Compound Shape' -> 'Shape').
-            if rn and fn.startswith(rn) and len(fn) > len(rn) and fn[len(rn)] in (" ", ":"):
-                stripped = fn[len(rn) :].lstrip(": ").strip()
-                if stripped and on == stripped:
-                    return True
+            # Allow omitting ONLY the leading parent-panel prefix (e.g. 'Magic Wand tolerance' -> 'Tolerance',
+            # 'Magic Wand options: Use All Layers' -> 'Use All Layers'), never an arbitrary trailing noun.
+            stripped = normalize_label(strip_panel_prefix(ref_val, inv_feature))
+            if stripped and stripped != fn and on == stripped:
+                return True
             return False
         return bool(on) and on != rn
     if rn == on:
@@ -671,73 +684,83 @@ def validate_map(
         out: set[str] = set()
 
         def extract_dict_record(d: dict[object, object]) -> None:
+            keys_l = {str(k).strip().lower() for k in d}
             if part_name == "Shortcuts":
-                sc_v = d.get("shortcut")
-                ac_v = d.get("action")
-                if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
-                    out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
+                if keys_l <= {"shortcut", "action"}:
+                    sc_v = d.get("shortcut")
+                    ac_v = d.get("action")
+                    if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
+                        out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
                 return
             if part_name == "Options bar":
-                tl_v = d.get("tool")
-                ct_v = d.get("control")
-                if isinstance(tl_v, str) and isinstance(ct_v, str) and tl_v.strip() and ct_v.strip():
-                    out.add(norm_cap_token(f"{tl_v} > {ct_v}"))
+                if keys_l <= {"tool", "control"}:
+                    tl_v = d.get("tool")
+                    ct_v = d.get("control")
+                    if isinstance(tl_v, str) and isinstance(ct_v, str) and tl_v.strip() and ct_v.strip():
+                        out.add(norm_cap_token(f"{tl_v} > {ct_v}"))
                     return
-                for dk, dv in d.items():
-                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
-                        pk = dk.strip()
-                        for child in dv:
-                            if isinstance(child, str) and child.strip():
-                                out.add(norm_cap_token(f"{pk} > {child}"))
+                if not (keys_l & {"panel", "dialog", "shortcut", "menu", "term"}):
+                    for dk, dv in d.items():
+                        if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                            pk = dk.strip()
+                            for child in dv:
+                                if isinstance(child, str) and child.strip():
+                                    out.add(norm_cap_token(f"{pk} > {child}"))
                 return
             if part_name == "Dialogs":
-                dg_v = d.get("dialog")
-                ct_v = d.get("control")
-                if isinstance(dg_v, str) and isinstance(ct_v, str) and dg_v.strip() and ct_v.strip():
-                    out.add(norm_cap_token(f"{dg_v} > {ct_v}"))
+                if keys_l <= {"dialog", "control"}:
+                    dg_v = d.get("dialog")
+                    ct_v = d.get("control")
+                    if isinstance(dg_v, str) and isinstance(ct_v, str) and dg_v.strip() and ct_v.strip():
+                        out.add(norm_cap_token(f"{dg_v} > {ct_v}"))
                     return
-                for dk, dv in d.items():
-                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
-                        pk = dk.strip()
-                        for child in dv:
-                            if isinstance(child, str) and child.strip():
-                                out.add(norm_cap_token(f"{pk} > {child}"))
+                if not (keys_l & {"panel", "tool", "shortcut", "menu", "term"}):
+                    for dk, dv in d.items():
+                        if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                            pk = dk.strip()
+                            for child in dv:
+                                if isinstance(child, str) and child.strip():
+                                    out.add(norm_cap_token(f"{pk} > {child}"))
                 return
             if part_name == "Panels":
-                pn_v = d.get("panel")
-                it_v = d.get("item") or d.get("label") or d.get("control")
-                if isinstance(pn_v, str) and isinstance(it_v, str) and pn_v.strip() and it_v.strip():
-                    out.add(norm_cap_token(f"{pn_v} > {it_v}"))
+                if keys_l <= {"panel", "item", "label", "control"}:
+                    pn_v = d.get("panel")
+                    it_v = d.get("item") or d.get("label") or d.get("control")
+                    if isinstance(pn_v, str) and isinstance(it_v, str) and pn_v.strip() and it_v.strip():
+                        out.add(norm_cap_token(f"{pn_v} > {it_v}"))
+                    elif isinstance(pn_v, str) and pn_v.strip():
+                        out.add(norm_cap_token(pn_v))
                     return
-                if isinstance(pn_v, str) and pn_v.strip() and not any(k in d for k in ("tool", "dialog", "shortcut")):
-                    out.add(norm_cap_token(pn_v))
-                    return
-                for dk, dv in d.items():
-                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
-                        pk = dk.strip()
-                        for child in dv:
-                            if isinstance(child, str) and child.strip():
-                                out.add(norm_cap_token(f"{pk} > {child}"))
+                if not (keys_l & {"tool", "dialog", "shortcut", "menu", "term"}):
+                    for dk, dv in d.items():
+                        if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                            pk = dk.strip()
+                            for child in dv:
+                                if isinstance(child, str) and child.strip():
+                                    out.add(norm_cap_token(f"{pk} > {child}"))
                 return
             if part_name == "Menus":
-                pv_str = d.get("path")
-                if isinstance(pv_str, str) and pv_str.strip():
-                    out.add(norm_cap_token(pv_str))
-                    return
-                mn_v = d.get("menu")
-                it_v = d.get("item")
-                if isinstance(mn_v, str) and isinstance(it_v, str) and mn_v.strip() and it_v.strip():
-                    out.add(norm_cap_token(f"{mn_v} > {it_v}"))
+                if keys_l <= {"path"}:
+                    pv_str = d.get("path")
+                    if isinstance(pv_str, str) and pv_str.strip():
+                        out.add(norm_cap_token(pv_str))
+                elif keys_l <= {"menu", "item"}:
+                    mn_v = d.get("menu")
+                    it_v = d.get("item")
+                    if isinstance(mn_v, str) and isinstance(it_v, str) and mn_v.strip() and it_v.strip():
+                        out.add(norm_cap_token(f"{mn_v} > {it_v}"))
                 return
             if part_name == "Tools":
-                tv_str = d.get("tool") or d.get("name")
-                if isinstance(tv_str, str) and tv_str.strip() and not any(k in d for k in ("panel", "dialog", "control")):
-                    out.add(norm_cap_token(tv_str))
+                if keys_l <= {"tool", "name"}:
+                    tv_str = d.get("tool") or d.get("name")
+                    if isinstance(tv_str, str) and tv_str.strip():
+                        out.add(norm_cap_token(tv_str))
                 return
             if part_name == "Terminology":
-                tm_str = d.get("term") or d.get("name")
-                if isinstance(tm_str, str) and tm_str.strip():
-                    out.add(norm_cap_token(tm_str))
+                if keys_l <= {"term", "name"}:
+                    tm_str = d.get("term") or d.get("name")
+                    if isinstance(tm_str, str) and tm_str.strip():
+                        out.add(norm_cap_token(tm_str))
                 return
 
         if isinstance(val, list):
@@ -1008,12 +1031,7 @@ def validate_map(
                             # Prefer the reference inventory feature over Our label so glossary-renamed children match the reference capture
                             child_name = ""
                             if inv_id and inv_id in inventory:
-                                feat = inventory[inv_id].feature.strip()
-                                for pref in (f"{pn}:", f"{pn} "):
-                                    if feat.lower().startswith(pref.lower()):
-                                        feat = feat[len(pref):].strip()
-                                        break
-                                child_name = feat
+                                child_name = strip_panel_prefix(pn, inventory[inv_id].feature)
                             elif ol and not is_null(ol):
                                 child_name = ol
                             ref_key = f"{pn} > {child_name}" if child_name else f"{pn} > {inv_id or '(unknown)'}"
@@ -1200,7 +1218,7 @@ def validate_map(
                     mapped_inv_parts[inv_id].add(part)
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         inv_feat_norm = normalize_label(inv_row.feature)
-                        ref_norm = normalize_label(glossary_ref_val)
+                        ref_norm = normalize_label(ref_val)
                         if inv_feat_norm and ref_norm and inv_feat_norm not in ref_norm and ref_norm not in inv_feat_norm:
                             add(
                                 row.line,
@@ -2050,6 +2068,44 @@ def run_self_test() -> int:
         check_case(
             "renamed-panel-child-replacement-only-fails",
             rc == 1 and any("unsupported-driven-source" in e and "Magic Wand > Image Trace" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Real inventory pattern 'Magic Wand options: Use All Layers' strips up to ':' -> 'Magic Wand > Use All Layers'
+        opt_colon_inv = BASE_INVENTORY + "| `AI-0010` | Magic Wand options: Use All Layers | panel-menu | Magic Wand panel |\n"
+        opt_colon_map = valid_txt.replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 3 | 3 | `no` | `panel-menu` | `AI-0010` | `panel.magic_wand.use_all_layers` | `Use All Layers` | `null` | `same` | `built` | `driven` | `same` |  |",
+        )
+        opt_colon_panels = dict(full_capture_parts)
+        opt_colon_panels["Panels"] = list(full_capture_parts["Panels"]) + ["Magic Wand > Use All Layers"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": opt_colon_panels}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(opt_colon_map, inv_text=opt_colon_inv)
+        check_case("panel-child-options-colon-prefix-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Foreign panel record in Terminology must be rejected (strict key-set check)
+        bad_term_parts: dict[str, object] = dict(full_capture_parts)
+        bad_term_parts["Terminology"] = [{"panel": "Libraries", "name": "Libraries"}]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": bad_term_parts}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="Terminology: driven: sources/illustrator-30.8.json"))
+        check_case("foreign-panel-record-in-terminology-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        # Cross-version panel child moved to a different parent panel without moved-in-<ver> must fail unreconciled-version-change
+        moved_panel_v31 = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Layers` | `right` | 1 | 1 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_panel_v31)
+        check_case(
+            "cross-version-panel-child-parent-move-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "AI-0107" in e for e in errs),
             f"errs={errs}",
         )
 
