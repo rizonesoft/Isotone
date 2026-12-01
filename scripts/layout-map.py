@@ -190,6 +190,7 @@ class InventoryRow:
     where: str
     expected_parts: set[str]
     parent_panel: str = ""
+    recent_panel: str = ""
 
 
 @dataclass
@@ -479,15 +480,23 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
     if not path.exists():
         return rows
     current_panel_ctx = ""
+    recent_panel_ctx = ""
     for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("##"):
             current_panel_ctx = ""
+            recent_panel_ctx = ""
             h_txt = re.sub(r"^#+\s*", "", s).strip()
-            h_txt = re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", h_txt).strip()
-            hm = re.match(r"^(.+?)\s+panel\b", h_txt, flags=re.IGNORECASE)
-            if hm:
-                current_panel_ctx = re.sub(r"\s+", " ", hm.group(1)).strip().lower()
+            h_txt = re.sub(r"^(?:[A-Z]\d{2}\s+|\d+(?:\.\d+)*\.?\s*)", "", h_txt).strip()
+            # Only single-panel headings (singular 'panel' once, no comma-separated multi-panel list) own the whole section
+            if (
+                "," not in h_txt
+                and len(re.findall(r"\bpanels?\b", h_txt, flags=re.IGNORECASE)) == 1
+                and not re.search(r"\bpanels\b", h_txt, flags=re.IGNORECASE)
+            ):
+                hm = re.match(r"^(.+?)\s+panel\b", h_txt, flags=re.IGNORECASE)
+                if hm:
+                    current_panel_ctx = re.sub(r"\s+", " ", hm.group(1)).strip().lower()
             continue
         if not s.startswith("|"):
             continue
@@ -499,6 +508,13 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
             continue
         feature, kind, where = cols[1], cols[2], cols[3]
         kind_l = kind.lower()
+        if kind_l == "panel":
+            p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", feature).strip()
+            pm = re.match(r"^(.+?)\s+panel$", p_clean, flags=re.IGNORECASE)
+            if pm:
+                recent_panel_ctx = re.sub(r"\s+", " ", pm.group(1)).strip().lower()
+            else:
+                recent_panel_ctx = ""
         expected = infer_expected_parts(kind, where)
         if kind_l in SURFACE_KINDS or expected:
             if not expected:
@@ -510,6 +526,7 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
                 where=where,
                 expected_parts=expected,
                 parent_panel=current_panel_ctx,
+                recent_panel=recent_panel_ctx,
             )
     return rows
 
@@ -553,8 +570,10 @@ NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | GENERIC_PANEL_WORDS |
 }
 
 
-def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: str = "") -> set[str]:
-    """Extract normalized complete parent panel name(s) from an inventory Where, owning panel context, and Feature."""
+def extract_baseline_panel_names(
+    where: str, feature: str = "", parent_panel: str = "", recent_panel: str = ""
+) -> set[str]:
+    """Extract normalized complete parent panel name(s) from Where, single-panel heading, and fallback context."""
     explicit_out: set[str] = set()
     implicit_out: set[str] = set()
     raw = strip_md(where).strip()
@@ -605,23 +624,31 @@ def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: st
                     if p in GENERIC_PANEL_WORDS:
                         continue
                 else:
-                    if p in NON_PANEL_LOCATION_WORDS or re.search(r"\bsection$", p):
+                    if p in NON_PANEL_LOCATION_WORDS or re.search(
+                        r"\b(?:section|header|footer|bar|button|icon|toggle|column|row|field|list|area|strip|top|bottom)$",
+                        p,
+                    ):
                         continue
                 target_set.add(p)
     if explicit_out:
         return explicit_out
     if parent_panel:
         pp = re.sub(r"\s+", " ", parent_panel).strip().lower()
-        if pp and pp not in NON_PANEL_LOCATION_WORDS:
+        if pp and pp not in GENERIC_PANEL_WORDS:
             return {pp}
-    out = set(implicit_out)
-    if not out and feature:
+    if implicit_out:
+        return implicit_out
+    if recent_panel:
+        rp = re.sub(r"\s+", " ", recent_panel).strip().lower()
+        if rp and rp not in GENERIC_PANEL_WORDS:
+            return {rp}
+    if feature:
         feat_m = re.match(r"^(.+?)\s+panel\b", strip_md(feature).strip(), flags=re.IGNORECASE)
         if feat_m:
             fp = re.sub(r"\s+", " ", feat_m.group(1)).strip().lower()
-            if fp and fp not in NON_PANEL_LOCATION_WORDS:
-                out.add(fp)
-    return out
+            if fp and fp not in GENERIC_PANEL_WORDS:
+                return {fp}
+    return set()
 
 
 def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: str = "", item_kind: str = "") -> bool:
@@ -1314,7 +1341,9 @@ def validate_map(
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
-                            base_panels = extract_baseline_panel_names(inv_row.where, inv_row.feature, inv_row.parent_panel)
+                            base_panels = extract_baseline_panel_names(
+                                inv_row.where, inv_row.feature, inv_row.parent_panel, inv_row.recent_panel
+                            )
                             if panel_norm and base_panels and panel_norm not in base_panels:
                                 add(
                                     row.line,
@@ -2272,7 +2301,13 @@ def run_self_test() -> int:
             + "| --- | --- | --- | --- |\n"
             + "| `LR-1163` | Text style presets | panel-option | Type panel |\n"
             + "| `LR-1179` | Collections in Slideshow | panel | Slideshow left |\n"
-            + "| `LR-1183` | Layout guides and margins | panel-option | Layout |\n"
+            + "| `LR-1183` | Layout guides and margins | panel-option | Layout |\n\n"
+            + "## Catalog panel, Folders panel, virtual copies, video\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `LR-0485` | Catalog panel | panel | Library left |\n"
+            + "| `LR-0493` | Folders panel | panel | Library left |\n"
+            + "| `LR-0494` | Volume information display | panel-option | Volume header |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2297,6 +2332,10 @@ def run_self_test() -> int:
             "Collections in Slideshow",
             "Layout",
             "Layout > guides and margins",
+            "Catalog",
+            "Catalog > Volume information display",
+            "Folders",
+            "Folders > Volume information display",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2328,11 +2367,26 @@ def run_self_test() -> int:
             "| `default` | `Collections in Slideshow` | `right` | 1 | 10 | 1 | 1 | `no` | `panel` | `LR-1179` | `panel.slideshow.collections` | `Collections in Slideshow` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Layout` | `right` | 1 | 11 | 1 | 1 | `no` | `panel` | `null` | `panel.slideshow.layout` | `Layout` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Layout` | `right` | 1 | 11 | 2 | 2 | `no` | `panel-menu` | `LR-1183` | `panel.slideshow.layout.guides` | `Layout guides and margins` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 12 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 12 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Catalog` | `right` | 1 | 12 | 1 | 1 | `no` | `panel` | `LR-0485` | `panel.catalog` | `Catalog` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Folders` | `right` | 1 | 13 | 1 | 1 | `no` | `panel` | `LR-0493` | `panel.folders` | `Folders` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Folders` | `right` | 1 | 13 | 2 | 2 | `no` | `panel-menu` | `LR-0494` | `panel.folders.volume_info` | `Volume information display` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 14 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving LR-0494 (Folders panel's Volume header) to Catalog under same-in-31.0 must FAIL!
+        moved_vol_to_catalog = unchanged_sub_v31.replace(
+            "| `default` | `Folders` | `right` | 1 | 13 | 2 | 2 | `no` | `panel-menu` | `LR-0494` | `panel.folders.volume_info` | `Volume information display` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Catalog` | `right` | 1 | 12 | 2 | 2 | `no` | `panel-menu` | `LR-0494` | `panel.folders.volume_info` | `Volume information display` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_vol_to_catalog, inv_text=subpath_inv)
+        check_case(
+            "cross-version-folders-volume-move-to-catalog-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "LR-0494" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Moving LR-1163 (explicitly in 'Type panel') to 'Layers' under same-in-31.0 must FAIL!
         moved_type_to_layers = unchanged_sub_v31.replace(
