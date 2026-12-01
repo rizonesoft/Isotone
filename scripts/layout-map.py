@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -520,10 +521,15 @@ def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: s
     if part == "Panels" and item_kind in ("footer-button", "panel-menu"):
         if inv_feature:
             fn = normalize_label(inv_feature)
-            # Child label must not merely repeat the parent panel name when the feature has its own child name
-            if on == rn and fn != on:
-                return False
-            return on == fn or fn.endswith(" " + on)
+            if on == fn:
+                return True
+            # Allow omitting ONLY the leading parent-panel prefix (e.g. 'Magic Wand tolerance' -> 'Tolerance'),
+            # never an arbitrary trailing noun (e.g. 'Make/Release/Expand Compound Shape' -> 'Shape').
+            if rn and fn.startswith(rn) and len(fn) > len(rn) and fn[len(rn)] in (" ", ":"):
+                stripped = fn[len(rn) :].lstrip(": ").strip()
+                if stripped and on == stripped:
+                    return True
+            return False
         return bool(on) and on != rn
     if rn == on:
         return True
@@ -673,6 +679,23 @@ def validate_map(
             if not p_abs.is_file():
                 add(src_line, "missing-source", f"driven capture source file not found (must be a regular file): {raw_p}")
             else:
+                # Must be a .json capture inside a sources/ directory matching the app's reference program and captured version
+                fname_l = p_abs.name.lower()
+                if p_abs.suffix.lower() != ".json" or "sources" not in [part.lower() for part in raw_path.parts]:
+                    add(src_line, "bad-source", f"driven capture source must be a .json file under sources/, got '{raw_p}'")
+                    continue
+                if expected_base_prefix and not fname_l.startswith(expected_base_prefix):
+                    add(src_line, "bad-source", f"driven capture '{p_abs.name}' does not match expected program prefix '{expected_base_prefix}'")
+                    continue
+                if captured_ver and captured_ver not in fname_l:
+                    add(src_line, "bad-source", f"driven capture '{p_abs.name}' does not match captured version '{captured_ver}'")
+                    continue
+                try:
+                    json.loads(p_abs.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    add(src_line, "bad-source", f"driven capture '{raw_p}' is not valid JSON: {exc}")
+                    continue
+
                 has_valid_driven_capture = True
                 # Inspect the segment immediately preceding 'driven:' (after any ';' or ',')
                 seg_before = re.split(r"[;,]", src_val[: dm.start()])[-1].strip().lower()
@@ -834,10 +857,18 @@ def validate_map(
                     if rem_t is None:
                         add(row.line, "stale-baseline-note", f"removed-in version '{bn_ver}' is not a valid version")
                     elif cap_ver_tuple is not None and base_ver_tuple is not None:
-                        low_t = (min(base_ver_tuple[0], cap_ver_tuple[0]) - 3, 0)
+                        inv_marks_removed = bool(inv_row and ("removed" in inv_row.feature.lower() or "removed" in inv_row.where.lower()))
                         high_t = max(base_ver_tuple, cap_ver_tuple)
-                        if rem_t < low_t or rem_t > high_t:
-                            add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} is outside valid version range [{low_t[0]}.0 .. {'.'.join(str(x) for x in high_t)}]")
+                        if inv_marks_removed:
+                            if rem_t > high_t:
+                                add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} exceeds capture version {captured_ver}")
+                        else:
+                            # Feature is present in baseline_ver; removal must be in (baseline_ver, captured_ver] (or == captured_ver when equal)
+                            if base_ver_tuple == cap_ver_tuple:
+                                if rem_t != cap_ver_tuple:
+                                    add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} does not match capture version {captured_ver}")
+                            elif not (base_ver_tuple < rem_t <= cap_ver_tuple):
+                                add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} must lie between baseline {baseline_ver} and capture {captured_ver}")
                 if bn_kind in ("moved", "renamed"):
                     if not re.search(r"(?:was:|from:|formerly\s+|baseline:)\s*[A-Za-z0-9`][^,;)]+", notes, re.IGNORECASE):
                         add(row.line, "missing-reconciliation-note", f"{baseline_note} row must record former baseline path or label in Notes (for example 'was: <old>')")
@@ -900,24 +931,26 @@ def validate_map(
             if is_empty_or_null(our_label):
                 add(row.line, "missing-our-label", f"{status} row requires {label_col}")
 
-            # Enforce Glossary Section 3 (omitted cloud/ecosystem terms cannot be built/planned),
-            # EXCEPT when Status == 'renamed' cites an expressly approved Section 1 glossary entry
-            # matching this reference term (e.g. Creative Cloud Libraries -> glossary:cc-libraries).
+            # Enforce Glossary Section 3 (omitted cloud/ecosystem terms cannot be built/planned).
+            # When Status == 'renamed' cites an approved Section 1 glossary entry, strip ONLY the
+            # matched Section 1 ref_term(s) from ref_norm_check and STILL scan the remainder so a
+            # compound label like 'Libraries: Search Adobe Stock' still triggers Adobe Stock omission.
             ref_norm_check = normalize_label(ref_val)
             lbl_norm_check = normalize_label(our_label)
-            approved_section1_rename = False
             if status == "renamed":
                 gm_chk = GLOSSARY_REF_RE.findall(notes)
                 if gm_chk and gm_chk[0] in glossary.renamed:
                     ent_chk = glossary.renamed[gm_chk[0]]
-                    if any(t.lower() == ref_norm_check or t.lower() in ref_norm_check for t in ent_chk.ref_terms):
-                        approved_section1_rename = True
-            if not approved_section1_rename:
-                for om_term in glossary.omitted_terms:
-                    omt = om_term.lower()
-                    if len(omt) >= 4 and (re.search(rf"\b{re.escape(omt)}\b", ref_norm_check) or re.search(rf"\b{re.escape(omt)}\b", lbl_norm_check)):
-                        add(row.line, "glossary-omitted-term", f"term '{om_term}' is omitted in glossary.md Section 3 and cannot have Status '{status}'")
-                        break
+                    for rt in sorted(ent_chk.ref_terms, key=len, reverse=True):
+                        rtl = rt.lower()
+                        if rtl in ref_norm_check:
+                            ref_norm_check = re.sub(rf"\b{re.escape(rtl)}\b", " ", ref_norm_check)
+                            break
+            for om_term in glossary.omitted_terms:
+                omt = om_term.lower()
+                if len(omt) >= 4 and (re.search(rf"\b{re.escape(omt)}\b", ref_norm_check) or re.search(rf"\b{re.escape(omt)}\b", lbl_norm_check)):
+                    add(row.line, "glossary-omitted-term", f"term '{om_term}' is omitted in glossary.md Section 3 and cannot have Status '{status}'")
+                    break
 
         # Glossary & exact paired replacement / same-label checks
         if status == "renamed":
@@ -1411,7 +1444,7 @@ BASE_GLOSSARY = """# Test Glossary
 | `glossary:image-trace` | `Image Trace` | `Vector Trace` | Stilus | 0 / 25 / 0 | Adobe trademark |
 | `glossary:generative-fill` | `Generative Fill` / `Generative Expand` / `Generative Recolor` | `AI Fill` / `AI Expand` / `AI Recolor` | Gesso, Stilus | 98 / 64 / 14 | Adobe Firefly |
 | `glossary:camera-raw` | `Camera Raw` / `Camera Raw Filter` | `RAW Develop` / `Develop Filter` | Gesso, Stilus | 163 / 0 / 6 | Adobe product name |
-| `glossary:cc-libraries` | `Creative Cloud Libraries` / `CC Libraries` | `Brand Kit & Asset Library` | Stilus, Gesso | 27 / 54 / 0 | Adobe CC service |
+| `glossary:cc-libraries` | `Creative Cloud Libraries` / `CC Libraries` / `Libraries` | `Brand Kit & Asset Library` | Stilus, Gesso | 27 / 54 / 0 | Adobe CC service |
 | `glossary:neural-filters` | `Neural Filters` | `AI Filters` | Gesso | 54 / 0 / 0 | Adobe trademark |
 
 ## 2. Kept verbatim (`Status: same`)
@@ -1425,6 +1458,7 @@ BASE_GLOSSARY = """# Test Glossary
 | Reference term | Inventory hits | Disposition | Reason |
 | --- | :---: | --- | --- |
 | `Creative Cloud` | 1 | omit-cloud-service | excluded:cloud |
+| `Adobe Stock` | 1 | omit-cloud-service | excluded:cloud |
 """
 
 BASE_BACKLOG = """# Backlog
@@ -1568,8 +1602,11 @@ def run_self_test() -> int:
         maps_dir.mkdir()
         inv_dir.mkdir()
 
-        capture_file = tmp / "capture.json"
-        capture_file.write_text("{}", encoding="utf-8")
+        cap_dir = tmp / "sources"
+        cap_dir.mkdir(exist_ok=True)
+        for ver_tag in ("30.8", "31.0", "32.1"):
+            (cap_dir / f"illustrator-{ver_tag}.json").write_text("{}", encoding="utf-8")
+        (tmp / "README.md").write_text("# Not a capture\n", encoding="utf-8")
         (inv_dir / "illustrator-30.8.md").write_text(BASE_INVENTORY, encoding="utf-8")
         glossary_path = maps_dir / "glossary.md"
         glossary_path.write_text(BASE_GLOSSARY, encoding="utf-8")
@@ -1595,7 +1632,7 @@ def run_self_test() -> int:
                 repo_root=tmp,
             )
 
-        valid_txt = build_valid_map("capture.json")
+        valid_txt = build_valid_map("sources/illustrator-30.8.json")
 
         # 1. Empty maps dir before any map section is stamped -> exit 0
         rc, errs, sums = run_on(None)
@@ -1610,26 +1647,32 @@ def run_self_test() -> int:
         )
         check_case("valid-map-exact-counts", rc == 0 and not errs and sums == [expected_sum], f"rc={rc} errs={errs} sums={sums}")
 
-        # 3. Wrong reference program, wrong baseline, filename/App mismatch, unrecognized capture scope, unsupported driven source
-        rc, errs, _ = run_on(build_valid_map("capture.json", ref_prog="Photoshop"))
+        # 3. Wrong reference program, wrong baseline, filename/App mismatch, non-capture README.md, unrecognized capture scope, unsupported driven source
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", ref_prog="Photoshop"))
         check_case("app-reference-mismatch", rc == 1 and any("app-reference-mismatch" in e for e in errs), f"errs={errs}")
 
         (inv_dir / "photoshop-27.10.md").write_text(BASE_INVENTORY, encoding="utf-8")
-        rc, errs, _ = run_on(build_valid_map("capture.json", baseline_name="photoshop-27.10.md"))
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", baseline_name="photoshop-27.10.md"))
         check_case("app-baseline-mismatch", rc == 1 and any("app-baseline-mismatch" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("- **App:** Stilus", "- **App:** Gesso"))
         check_case("app-filename-mismatch", rc == 1 and any("app-filename-mismatch" in e for e in errs), f"errs={errs}")
 
-        rc, errs, _ = run_on(build_valid_map("capture.json", part_sources_override="BogusScope: driven: capture.json"))
+        rc, errs, _ = run_on(build_valid_map("README.md"))
+        check_case("non-capture-readme-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="BogusScope: driven: sources/illustrator-30.8.json"))
         check_case("unrecognized-capture-scope-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
-        rc, errs, _ = run_on(build_valid_map("capture.json", part_sources_override="docs: https://example.com/menus"))
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", part_sources_override="docs: https://example.com/menus"))
         check_case("unsupported-driven-source", rc == 1 and any("unsupported-driven-source" in e for e in errs), f"errs={errs}")
 
-        # 3b. Panel child repeating parent panel name must fail; Control panel allows Options bar
+        # 3b. Panel child repeating parent panel name OR arbitrary trailing noun must fail; Control panel allows Options bar
         rc, errs, _ = run_on(valid_txt.replace("| `panel.magic_wand.tol` | `Tolerance` |", "| `panel.magic_wand.tol` | `Magic Wand` |"))
         check_case("panel-child-parent-label-fails", rc == 1 and any("same-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `panel.pathfinder.compound` | `Make Compound Shape` |", "| `panel.pathfinder.compound` | `Shape` |"))
+        check_case("panel-child-truncated-noun-fails", rc == 1 and any("same-label-mismatch" in e for e in errs), f"errs={errs}")
 
         check_case("control-panel-allows-options-bar", "Options bar" in infer_expected_parts("command", "Control panel"), f"got={infer_expected_parts('command', 'Control panel')}")
 
@@ -1643,16 +1686,23 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(alias_clash)
         check_case("aliased-shortcut-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
 
-        # 6. Stale removed-in-9.9, future removed-in-30.9, moved-in without former path, bare 'was:' note
+        # 6. Stale removed-in-9.9, removed-in-29.0 predating baseline 30.8, future removed-in-30.9, moved-in without former path, bare 'was:' note
         stale_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-9.9` |")
         rc, errs, _ = run_on(stale_rem)
         check_case("stale-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        pre_base_rem = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `omitted` | `n/a` | `driven` | `same-in-31.0` |",
+            "| `omitted` | `n/a` | `driven` | `removed-in-29.0` |",
+        )
+        rc, errs, _ = run_on(pre_base_rem)
+        check_case("removed-before-baseline-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
 
         future_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-30.9` |")
         rc, errs, _ = run_on(future_rem)
         check_case("future-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
 
-        moved_no_note = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+        moved_no_note = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
             "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same-in-31.0` |  |",
             "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `moved-in-31.0` |  |",
         )
@@ -1663,7 +1713,7 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(bare_was)
         check_case("bare-was-note-fails", rc == 1 and any("missing-reconciliation-note" in e for e in errs), f"errs={errs}")
 
-        # 7. Glossary Section 3 omitted term marked built, approved CC Libraries rename passes, paired & overlapping replacement mismatches fail
+        # 7. Glossary Section 3 omitted term marked built, approved CC Libraries rename passes, Libraries + Adobe Stock fails, paired & overlapping replacement mismatches fail
         omitted_built = valid_txt.replace(
             "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` |",
             "| `default` | 1 | 1 | `File > Creative Cloud` | `AI-0960` | `file.cc` | `Creative Cloud` |",
@@ -1678,6 +1728,13 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(cc_lib_ok)
         check_case("glossary-approved-cc-libraries-rename-ok", rc == 0 and not errs, f"rc={rc} errs={errs}")
 
+        cc_stock_fail = valid_txt.replace(
+            "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+            "| `Object > Libraries: Search Adobe Stock` | `AI-0962` | `object.brand_kit` | `Brand Kit & Asset Library` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:cc-libraries` |",
+        )
+        rc, errs, _ = run_on(cc_stock_fail)
+        check_case("libraries-with-adobe-stock-fails", rc == 1 and any("glossary-omitted-term" in e and "Adobe Stock" in e for e in errs), f"errs={errs}")
+
         wrong_pair = valid_txt.replace(
             "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
             "| `Object > Generative Fill` | `AI-0962` | `object.ai_fill` | `AI Recolor` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:generative-fill` |",
@@ -1691,6 +1748,31 @@ def run_self_test() -> int:
         )
         rc, errs, _ = run_on(overlap_pair)
         check_case("glossary-overlapping-pair-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        # 7b. Remaining required every-rule negative fixtures
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |", "| `default` | 1 | 1 | `File > New` |"))
+        check_case("malformed-table-fails", rc == 1 and any("malformed-table" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("## 7. Shortcuts", "## 8. Extra"))
+        check_case("missing-part-fails", rc == 1 and any("missing-part" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Ctrl+N` | `same` | `built` |", "| `Ctrl+N` | `bogus` | `built` |"))
+        check_case("unknown-status-fails", rc == 1 and any("unknown-status" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `Ctrl+N` | `same` | `built` |", "| `Ctrl+N` | `same` | `soon` |"))
+        check_case("unknown-availability-fails", rc == 1 and any("invalid-availability" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | 2 | 2 | `File > Save`", "| `default` | 2 | 1 | `File > Save`"))
+        check_case("duplicate-position-fails", rc == 1 and any("duplicate-position" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `glossary:image-trace` |", "|  |"))
+        check_case("missing-glossary-ref-fails", rc == 1 and any("missing-glossary-ref" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `analog:File > Save` |", "|  |"))
+        check_case("missing-analog-fails", rc == 1 and any("missing-analog" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(valid_txt.replace("| `operator decision 2026-09-26` |", "|  |"))
+        check_case("missing-omission-reason-fails", rc == 1 and any("missing-omission-reason" in e for e in errs), f"errs={errs}")
 
         # 8. Unreadable non-UTF-8 map reported individually while readable map still validates
         for old in maps_dir.glob("*.md"):
@@ -1824,13 +1906,13 @@ def run_self_test() -> int:
         check_case("unresolved-analog", rc == 1 and any("unresolved-analog" in e for e in errs), f"errs={errs}")
 
         # 15. Version header, stale baseline note, silent rename, availability, planned, surface structure, shortcuts
-        rc, errs, _ = run_on(build_valid_map("capture.json", cap_ver="unknown"))
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-30.8.json", cap_ver="unknown"))
         check_case("missing-captured-version", rc == 1 and any("missing-captured-version" in e for e in errs), f"errs={errs}")
 
-        rc, errs, _ = run_on(build_valid_map("capture.json", cap_ver="32.1", baseline_note="same-in-9.9"))
+        rc, errs, _ = run_on(build_valid_map("sources/illustrator-32.1.json", cap_ver="32.1", baseline_note="same-in-9.9"))
         check_case("stale-baseline-note", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
 
-        mismatch_map = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace("`File > New`", "`File > Create Canvas`").replace("| `New` |", "| `Create Canvas` |")
+        mismatch_map = build_valid_map("sources/illustrator-31.0.json", cap_ver="31.0", baseline_note="same-in-31.0").replace("`File > New`", "`File > Create Canvas`").replace("| `New` |", "| `Create Canvas` |")
         rc, errs, _ = run_on(mismatch_map)
         check_case("unreconciled-version-change", rc == 1 and any("unreconciled-version-change" in e for e in errs), f"errs={errs}")
 
