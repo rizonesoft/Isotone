@@ -555,15 +555,20 @@ def extract_baseline_panel_names(where: str) -> set[str]:
             else:
                 chosen = crumbs[0]
         chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
+        # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
+        chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
+        # Strip trailing UI qualifiers when 'panel' was absent (e.g. 'Window > Magic Wand menu')
         chosen = re.sub(
-            r"\s+(?:panel(?:\s+(?:context\s+menu|menu|footer|options|bar|controls?|tab|filter|bottom|top))?|context\s+menu|menu|pane|options)$",
+            r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
             "",
             chosen,
             flags=re.IGNORECASE,
         ).strip()
-        chosen = re.sub(r"\s+", " ", chosen).lower()
-        if chosen and chosen not in ("panel", "panels", "menu", "window"):
-            out.add(chosen)
+        # Split compound panel lists ('Paragraph/Character', 'History or Snapshots', 'Color and Swatches')
+        for piece in re.split(r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+", chosen, flags=re.IGNORECASE):
+            p = re.sub(r"\s+", " ", piece).strip().lower()
+            if p and p not in ("panel", "panels", "menu", "menus", "window", "options"):
+                out.add(p)
     return out
 
 
@@ -1068,7 +1073,8 @@ def validate_map(
                             # Prefer the reference inventory feature over Our label so glossary-renamed children match the reference capture
                             child_name = ""
                             if inv_id and inv_id in inventory:
-                                child_name = strip_panel_prefix(pn, inventory[inv_id].feature)
+                                feat_clean = re.sub(r"\s*\([^)]*\)\s*$", "", inventory[inv_id].feature).strip()
+                                child_name = strip_panel_prefix(pn, feat_clean)
                             elif ol and not is_null(ol):
                                 child_name = ol
                             ref_key = f"{pn} > {child_name}" if child_name else f"{pn} > {inv_id or '(unknown)'}"
@@ -2193,17 +2199,23 @@ def run_self_test() -> int:
             f"errs={errs}",
         )
 
-        # Unchanged panel controls with real subpath / Window > menu locations must PASS cross-version validation
+        # Unchanged verbatim pinned Illustrator panel-option records (AI-0010, AI-0179, AI-0390, AI-0499) must PASS cross-version validation
         subpath_inv = (
             BASE_INVENTORY
-            + "| `AI-0179` | Transform: Corner Radius | panel-menu | Transform panel > Shape Properties |\n"
-            + "| `AI-0010` | Magic Wand options: Use All Layers | panel-menu | Window > Magic Wand menu |\n"
+            + "| `AI-0010` | Magic Wand options: Use All Layers | panel-option | Window > Magic Wand menu |\n"
+            + "| `AI-0179` | Shape Properties (Transform/Properties panel) | panel-option | Transform panel > Shape Properties |\n"
+            + "| `AI-0390` | Middle Eastern and South Asian composers and features | panel-option | Paragraph/Character panels |\n"
+            + "| `AI-0499` | Gradient presets (30.0) | panel-option | Gradient panel dropdown |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
-            "Transform",
-            "Transform > Corner Radius",
             "Magic Wand > Use All Layers",
+            "Transform",
+            "Transform > Shape Properties",
+            "Paragraph",
+            "Paragraph > Middle Eastern and South Asian composers and features",
+            "Gradient",
+            "Gradient > presets",
         ]
         (cap_dir / "illustrator-31.0.json").write_text(
             json.dumps({"program": "Illustrator", "version": "31.0", "parts": v31_sub_parts}),
@@ -2217,7 +2229,11 @@ def run_self_test() -> int:
             "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
             "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Transform` | `right` | 1 | 4 | 1 | 1 | `no` | `panel` | `null` | `panel.transform` | `Transform` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Transform` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `AI-0179` | `panel.transform.corner_radius` | `Corner Radius` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Transform` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `AI-0179` | `panel.transform.shape_props` | `Shape Properties` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Paragraph` | `right` | 1 | 5 | 1 | 1 | `no` | `panel` | `null` | `panel.paragraph` | `Paragraph` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Paragraph` | `right` | 1 | 5 | 2 | 2 | `no` | `panel-menu` | `AI-0390` | `panel.paragraph.me_sa` | `Middle Eastern and South Asian composers and features` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Gradient` | `right` | 1 | 6 | 1 | 1 | `no` | `panel` | `null` | `panel.gradient` | `Gradient` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Gradient` | `right` | 1 | 6 | 2 | 2 | `no` | `panel-menu` | `AI-0499` | `panel.gradient.presets` | `Gradient presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
