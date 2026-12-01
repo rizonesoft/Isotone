@@ -175,6 +175,7 @@ The maps only steer the apps if the sections that build menus, tools, options ba
 
 **Fidelity:** no surface of its own (validator rule and self-tests).
 **Needs:** Windows host (build/test)
+**Started:** 2026-12-01
 
 - [ ] Add `design-layout-map-missing` (FATAL) to `scripts/todo-graph.py validate`: any section whose `**Fidelity:**` line names a menu bar, named menu, "every menu", tool rail or toolbar, options bar, panel, or dialog of Stilus, Gesso, or Albumen (no exemption for dialogs) must depend, directly or transitively, on the `D01 T13` section that writes `docs/design/layout-maps/<app>.md`, and once that map exists must cite it on its `**Design:**` line. Done when: `python scripts/todo-graph.py self-test` has failing and passing cases for menus, tools, panels, and dialogs (omitting a dialog section's map citation fails with `design-layout-map-missing`).
 - [ ] Run the rule over the tree and fix every section it names (adding `D01 T13` dependencies where missing and citing existing maps with dated corrections). Done when: `python scripts/todo-graph.py validate` reports zero `design-layout-map-missing` findings and the commit body lists every section changed.
