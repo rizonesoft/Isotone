@@ -530,6 +530,12 @@ def strip_panel_prefix(panel_name: str, feature: str) -> str:
     return ft
 
 
+CONTAINER_BREADCRUMB_PREFIXES = {
+    "window", "library", "develop", "map", "book", "slideshow", "print", "web",
+    "file", "edit", "object", "filter", "select", "view", "help", "application bar",
+}
+
+
 def extract_baseline_panel_names(where: str) -> set[str]:
     """Extract normalized complete parent panel name(s) from an inventory Where string."""
     out: set[str] = set()
@@ -550,7 +556,7 @@ def extract_baseline_panel_names(where: str) -> set[str]:
                 chosen = c
                 break
         if not chosen:
-            if len(crumbs) >= 2 and crumbs[0].lower() == "window":
+            if len(crumbs) >= 2 and crumbs[0].lower() in CONTAINER_BREADCRUMB_PREFIXES:
                 chosen = crumbs[1]
             else:
                 chosen = crumbs[0]
@@ -2199,13 +2205,14 @@ def run_self_test() -> int:
             f"errs={errs}",
         )
 
-        # Unchanged verbatim pinned Illustrator panel-option records (AI-0010, AI-0179, AI-0390, AI-0499) must PASS cross-version validation
+        # Unchanged verbatim pinned Illustrator & Lightroom panel-option records (AI-0010, AI-0179, AI-0390, AI-0499, LR-0781) must PASS cross-version validation
         subpath_inv = (
             BASE_INVENTORY
             + "| `AI-0010` | Magic Wand options: Use All Layers | panel-option | Window > Magic Wand menu |\n"
             + "| `AI-0179` | Shape Properties (Transform/Properties panel) | panel-option | Transform panel > Shape Properties |\n"
             + "| `AI-0390` | Middle Eastern and South Asian composers and features | panel-option | Paragraph/Character panels |\n"
             + "| `AI-0499` | Gradient presets (30.0) | panel-option | Gradient panel dropdown |\n"
+            + "| `LR-0781` | Blending | panel-option | Develop > Color Grading |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2216,6 +2223,8 @@ def run_self_test() -> int:
             "Paragraph > Middle Eastern and South Asian composers and features",
             "Gradient",
             "Gradient > presets",
+            "Color Grading",
+            "Color Grading > Blending",
         ]
         (cap_dir / "illustrator-31.0.json").write_text(
             json.dumps({"program": "Illustrator", "version": "31.0", "parts": v31_sub_parts}),
@@ -2233,7 +2242,9 @@ def run_self_test() -> int:
             "| `default` | `Paragraph` | `right` | 1 | 5 | 1 | 1 | `no` | `panel` | `null` | `panel.paragraph` | `Paragraph` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Paragraph` | `right` | 1 | 5 | 2 | 2 | `no` | `panel-menu` | `AI-0390` | `panel.paragraph.me_sa` | `Middle Eastern and South Asian composers and features` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Gradient` | `right` | 1 | 6 | 1 | 1 | `no` | `panel` | `null` | `panel.gradient` | `Gradient` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Gradient` | `right` | 1 | 6 | 2 | 2 | `no` | `panel-menu` | `AI-0499` | `panel.gradient.presets` | `Gradient presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Gradient` | `right` | 1 | 6 | 2 | 2 | `no` | `panel-menu` | `AI-0499` | `panel.gradient.presets` | `Gradient presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 7 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 7 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
