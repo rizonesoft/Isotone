@@ -118,12 +118,22 @@ class LayoutMapSpecContractTests(unittest.TestCase):
             self.assertIn(heading, self.readme)
 
     def test_single_source_of_truth_for_shortcut_collision_scope(self) -> None:
-        # Placement rule for own shortcuts MUST be the exact single-sentence delegation to Scopes
-        # so no contradictory sentence can be appended or substituted.
-        own_shortcuts = extract_bullet(self.readme, r"^-\s+\*\*Shortcuts:\*\*")
+        # The entire "For parts without visual separators:" block up to "## Scopes:" MUST match
+        # the exact two-bullet delegation block so nothing (continuation lines, indented paragraphs
+        # after blank lines, extra bullets, or prose notes) can restate a conflicting collision rule.
+        m = re.search(
+            r"For parts without visual separators:\n(.*?)\n## Scopes:",
+            self.readme,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(m, "missing 'For parts without visual separators:' .. '## Scopes:' block")
+        assert m is not None
         self.assertEqual(
-            own_shortcuts,
-            ["- **Shortcuts:** `own` shortcuts append in the profile's table with `Ref order = null` and obey the single collision-scope rule in **Scopes** below."],
+            m.group(1).strip(),
+            "\n".join([
+                "- **Terminology:** `own` Isotone terms append in a dedicated `Isotone-only terms` table with `Ref term = null` and `Notes` naming the closest domain concept.",
+                "- **Shortcuts:** `own` shortcuts append in the profile's table with `Ref order = null` and obey the single collision-scope rule in **Scopes** below.",
+            ]),
         )
 
         # The single authoritative rule in ## Scopes must define both global and dialog-local scopes.
