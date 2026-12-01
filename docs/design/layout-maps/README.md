@@ -29,7 +29,7 @@ Example distinguishing a planned rename, a cloud omission, and a vendor-removed 
 | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 12 | 12 | `Filter > Neural Filters...` | `PS-B-0008` | `filter.ai_filters` | `AI Filters...` | `null` | `renamed` | `planned: D03 T19 §7` | `driven` | `same-in-28.0` | `glossary:neural-filters` (`IP-2054`) |
 | 13 | `null` | `File > Share for Review...` | `PS-B-1390` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `excluded:cloud` (operator decision 2026-09-26, Adobe Creative Cloud service) |
-| `null` | `null` | `Filter > 3D > Generate Bump Map` | `PS-B-0336` | `null` | `null` | `null` | `omitted` | `n/a` | `docs:https://helpx.adobe.com/photoshop/using/3d.html` | `removed-in-25.x` | `excluded:removed` (`IP-2356`; removed with Photoshop 3D in 2024) |
+| `null` | `null` | `Filter > 3D > Generate Bump Map` | `PS-B-0336` | `null` | `null` | `null` | `omitted` | `n/a` | `docs:https://helpx.adobe.com/photoshop/using/3d.html` | `removed-in-25.x` | `operator decision 2026-09-26` (`excluded:removed`, `IP-2356`; removed with Photoshop 3D in 2024) |
 
 ## Status, availability, and field applicability
 
@@ -39,7 +39,7 @@ Layout maps separate **naming/placement (`Status`)** from **implementation state
   - `same`: our feature uses the reference program's label, place, and shortcut verbatim.
   - `renamed`: our feature sits in the reference place under a glossary-backed replacement label for an Adobe trademark or product name; `Notes` MUST cite `glossary:<id>` from [`glossary.md`](glossary.md).
   - `own`: an Isotone-only feature placed by the placement rule below; `Notes` MUST name `analog:<ref_path_or_id>`.
-  - `omitted`: a reference feature Isotone will not offer; `Notes` MUST cite an operator decision, a backlog entry (`B-NNN`), or a parity catalog row whose recorded status is `excluded: ...` (for example `IP-2356` or `NP-2264`, never a planned parity row), and never a bare exclusion class alone.
+  - `omitted`: a reference feature Isotone will not offer; `Notes` MUST cite an operator decision (for example `operator decision 2026-09-26`) or a backlog entry (`B-NNN`), and may optionally include the `excluded:` parity catalog row ID in parentheses (`IP-2356`, `NP-2264`), never a bare exclusion class or planned parity row alone.
 - **Availability** (one of three values):
   - `built`: implemented and active in the shipping app.
   - `planned: D<NN> T<NN> §<N>`: not built yet; rendered disabled in its mapped position with tooltip `Planned: D<NN> T<NN> §<N>` (planned panels appear disabled in the `Window` menu and keep their mapped dock slot).
@@ -54,7 +54,7 @@ Layout maps separate **naming/placement (`Status`)** from **implementation state
 | `same` | required (`null` only for separators or `removed-in-<ver>` baseline rows) | required | inventory id or `null` | required | required (matches ref) | `built` or `planned: ...` | optional |
 | `renamed` | required (`null` only for `removed-in-<ver>` baseline rows) | required | inventory id or `null` | required | required (matches glossary) | `built` or `planned: ...` | `glossary:<id>` |
 | `own` | `null` | required | `null` | required | required | `built` or `planned: ...` | `analog:<nearest Adobe analog>` |
-| `omitted` | required (`null` only for `removed-in-<ver>` baseline rows) | `null` | inventory id or `null` | `null` | `null` | `n/a` | operator decision, `B-NNN`, or an `excluded:` parity catalog row |
+| `omitted` | required (`null` only for `removed-in-<ver>` baseline rows) | `null` | inventory id or `null` | `null` | `null` | `n/a` | operator decision or `B-NNN` (optional `excluded:` catalog row in parentheses) |
 
 ## Placement rule: Reference order versus Display order
 
@@ -129,6 +129,7 @@ Example row:
 | Context | Group | Ref order | Order | Tool | Default in group | Inventory id | Our id | Our label | Shortcut | Shift cycle | Status | Availability | Source | Baseline note | Notes |
 | --- | --- | :---: | :---: | --- | :---: | --- | --- | --- | --- | :---: | --- | --- | --- | --- | --- |
 | `default` | `Selection` | 1 | 1 | `Selection tool` | `yes` | `AI-0001` | `tool.select` | `Selection` | `V` | `no` | `same` | `built` | `driven` | `same` |  |
+| `default` | `Shape` | 9 | 9 | `Rectangle tool` | `yes` | `AI-0099` | `tool.rectangle` | `Rectangle` | `M` | `no` | `same` | `built` | `driven` | `same` | Default `illustrator` profile (rebound in Part 7 `Shortcuts` for `coreldraw`) |
 
 ### 3. Options bar
 
@@ -179,6 +180,7 @@ Example row:
 | Context | Profile | Ref order | Order | Shortcut | Inventory id | Our id | Action | Status | Availability | Source | Baseline note | Notes |
 | --- | --- | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `default` | `illustrator` | 1 | 1 | `Space` | `AI-0898` | `view.temp_pan` | `Temporary Hand (Pan)` | `same` | `built` | `driven` | `same` | Hold while dragging |
+| `default` | `coreldraw` | 1 | 1 | `F6` | `AI-0099` | `tool.rectangle` | `Rectangle` | `same` | `built` | `docs:https://product.corel.com/help/CorelDRAW/540111130/Main/EN/Documentation/wwhelp/wwhimpl/js/html/wwhelp.htm` | `same` | Alternative profile override of `tool.rectangle` (Tools Part 2 default is `M`) |
 
 ## Recorded defaults and cost of changing
 
