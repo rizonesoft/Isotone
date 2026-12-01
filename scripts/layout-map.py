@@ -516,6 +516,7 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
         if kind_l == "panel":
             p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", feature).strip()
             p_clean = re.sub(r"\s+panel$", "", p_clean, flags=re.IGNORECASE).strip()
+            p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", p_clean).strip()
             if p_clean:
                 recent_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
             else:
@@ -593,9 +594,23 @@ NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | GENERIC_PANEL_WORDS |
 
 
 def extract_baseline_panel_names(
-    where: str, feature: str = "", parent_panel: str = "", recent_panel: str = ""
+    where: str,
+    feature: str = "",
+    parent_panel: str = "",
+    recent_panel: str = "",
+    known_panels: set[str] | None = None,
 ) -> set[str]:
     """Extract normalized complete parent panel name(s) from Where, single-panel heading, and fallback context."""
+    declared: set[str] = set()
+    if known_panels:
+        for kp in known_panels:
+            kpn = re.sub(r"\s+", " ", kp).strip().lower()
+            if kpn and kpn not in GENERIC_PANEL_WORDS:
+                declared.add(kpn)
+    for ctx_p in (parent_panel, recent_panel):
+        ctx_n = re.sub(r"\s+", " ", ctx_p).strip().lower()
+        if ctx_n and ctx_n not in GENERIC_PANEL_WORDS:
+            declared.add(ctx_n)
     explicit_out: set[str] = set()
     implicit_out: set[str] = set()
     raw = strip_md(where).strip()
@@ -628,14 +643,19 @@ def extract_baseline_panel_names(
             chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
             # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
             chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
-            # Strip trailing UI qualifiers only when 'panel' was absent (e.g. 'Window > Magic Wand menu')
-            if not had_panel_word:
+            chosen_norm = re.sub(r"\s+", " ", chosen).strip().lower()
+            # Never strip a trailing UI word ('bar', 'options', 'menu', etc.) from a declared panel name
+            if chosen_norm in declared:
+                is_explicit = True
+            elif not had_panel_word:
                 chosen = re.sub(
                     r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
                     "",
                     chosen,
                     flags=re.IGNORECASE,
                 ).strip()
+                if re.sub(r"\s+", " ", chosen).strip().lower() in declared:
+                    is_explicit = True
             # Split compound panel lists on '/' and ','; split on 'and'/'or' ONLY when plural 'panels' was used
             # so singular proper panel names like '3D and Materials' stay intact.
             split_pat = r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+" if has_plural_panels else r"\s*/\s*|\s*,\s*"
@@ -643,6 +663,9 @@ def extract_baseline_panel_names(
             for piece in re.split(split_pat, chosen, flags=re.IGNORECASE):
                 p = re.sub(r"\s+", " ", piece).strip().lower()
                 if not p:
+                    continue
+                if p in declared:
+                    explicit_out.add(p)
                     continue
                 if is_explicit:
                     if p in GENERIC_PANEL_WORDS:
@@ -1024,10 +1047,17 @@ def validate_map(
 
     # Load baseline inventory (never silently disable on empty/unreadable inventory)
     inventory: dict[str, InventoryRow] = {}
+    inventory_declared_panels: set[str] = set()
     if baseline_path is not None:
         inventory = parse_inventory(baseline_path)
         if not inventory:
             add(header["parity baseline"][0], "empty-inventory", f"baseline inventory parsed to 0 surface rows: {baseline_path.name}")
+        else:
+            for r in inventory.values():
+                if r.kind == "panel" and r.recent_panel:
+                    inventory_declared_panels.add(r.recent_panel)
+                if r.parent_panel:
+                    inventory_declared_panels.add(r.parent_panel)
 
     version_mismatch = bool(captured_ver and baseline_ver and captured_ver != baseline_ver)
     cap_ver_tuple = parse_version_tuple(captured_ver) if captured_ver else None
@@ -1366,7 +1396,11 @@ def validate_map(
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
                             base_panels = extract_baseline_panel_names(
-                                inv_row.where, inv_row.feature, inv_row.parent_panel, inv_row.recent_panel
+                                inv_row.where,
+                                inv_row.feature,
+                                inv_row.parent_panel,
+                                inv_row.recent_panel,
+                                known_panels=inventory_declared_panels,
                             )
                             if panel_norm and base_panels and panel_norm not in base_panels:
                                 add(
@@ -2342,7 +2376,12 @@ def run_self_test() -> int:
             + "| ID | Feature | Kind | Where |\n"
             + "| --- | --- | --- | --- |\n"
             + "| `PS-A-0549` | Select and Mask workspace | panel | Select > Select and Mask |\n"
-            + "| `PS-A-0581` | Decontaminate Colors | panel-option | Output Settings |\n"
+            + "| `PS-A-0581` | Decontaminate Colors | panel-option | Output Settings |\n\n"
+            + "## Workspace, UI and Window menu\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `PS-B-1331` | Contextual Task Bar | panel | Window > Contextual Task Bar |\n"
+            + "| `PS-B-1333` | Prompt field | panel-option | Contextual Task Bar |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2381,6 +2420,10 @@ def run_self_test() -> int:
             "Select and Mask workspace > Decontaminate Colors",
             "Output Settings",
             "Output Settings > Decontaminate Colors",
+            "Contextual Task Bar",
+            "Contextual Task Bar > Prompt field",
+            "Contextual Task",
+            "Contextual Task > Prompt field",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2420,11 +2463,26 @@ def run_self_test() -> int:
             "| `default` | `Assisted Culling` | `right` | 1 | 14 | 3 | 3 | `no` | `panel-menu` | `LR-0291` | `panel.assisted_culling.auto_stack` | `Auto Stack button` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 1 | 1 | `no` | `panel` | `PS-A-0549` | `panel.select_and_mask` | `Select and Mask workspace` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `PS-B-1331` | `panel.contextual_task_bar` | `Contextual Task Bar` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Placing PS-B-1333 under truncated 'Contextual Task' instead of declared 'Contextual Task Bar' must FAIL!
+        moved_ctb_truncated = unchanged_sub_v31.replace(
+            "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Contextual Task` | `right` | 1 | 18 | 1 | 1 | `no` | `panel` | `null` | `panel.contextual_task` | `Contextual Task` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Contextual Task` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_ctb_truncated, inv_text=subpath_inv)
+        check_case(
+            "cross-version-bar-panel-truncation-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "PS-B-1333" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Placing LR-0291 (local 'Organize Results' group inside Assisted Culling) under 'Organize Results' as panel must FAIL!
         moved_organize_as_panel = unchanged_sub_v31.replace(
