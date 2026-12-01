@@ -444,7 +444,34 @@ def required_maps_from_todo13(todo_dir: Path) -> set[str]:
     return required
 
 
-def infer_expected_parts(kind: str, where: str) -> set[str]:
+MAIN_MENU_NAME_SET = set(MAIN_MENU_NAMES.split("|"))
+
+
+def _where_names_declared_panel(where_lower: str, known_panels: set[str]) -> bool:
+    if not known_panels:
+        return False
+    panel_names = {p for p in known_panels if len(p) >= 4}
+    singular_panel_names = {p[:-1] for p in panel_names if p.endswith("s") and len(p) >= 5}
+    for alt in re.split(r"\s*;\s*|\s+/\s+|\s+or\s+", where_lower):
+        alt = alt.strip()
+        if not alt:
+            continue
+        for p in panel_names:
+            if p not in MAIN_MENU_NAME_SET:
+                if alt == p or re.match(
+                    rf"^{re.escape(p)}(?:\s+(?:context\s+menus?|menus?|header|footer|button|buttons|icon|bar|list|options|tab|controls?|popup|dropdown|quick\s+actions)\b|\s*>)",
+                    alt,
+                ):
+                    return True
+            elif re.match(rf"^{re.escape(p)}\s+context\s+menus?\b", alt):
+                return True
+        for sp in singular_panel_names:
+            if re.match(rf"^{re.escape(sp)}\s+context\s+menus?\b", alt):
+                return True
+    return False
+
+
+def infer_expected_parts(kind: str, where: str, known_panels: set[str] | None = None) -> set[str]:
     """Derive mandatory target part(s). Dialogs/Preferences -> Dialogs; Control panel -> Options bar/Panels; panel-only -> Panels."""
     k = kind.strip().lower()
     w = where.strip().lower()
@@ -461,7 +488,9 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
         return {"Panels"}
 
     has_control_bar = "control panel" in w or "options bar" in w or "control bar" in w
-    has_panel = "panel" in w or "properties" in w
+    has_panel = "panel" in w or "properties" in w or (
+        bool(known_panels) and _where_names_declared_panel(w, known_panels)
+    )
     has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(MAIN_MENU_BAR_RE.search(w))
     if has_control_bar and not has_main_menu:
         return {"Options bar", "Panels"} if has_panel else {"Options bar"}
@@ -491,6 +520,8 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
     current_panel_ctx = ""
     current_panel_from_match = False
     recent_panel_ctx = ""
+    declared_panels: set[str] = set()
+    parsed_entries: list[tuple[str, str, str, str, str, str]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("##"):
@@ -510,6 +541,8 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
                 hm = re.match(r"^(.+?)\s+panel\b", h_txt, flags=re.IGNORECASE)
                 if hm:
                     current_panel_ctx = re.sub(r"\s+", " ", hm.group(1)).strip().lower()
+                    if current_panel_ctx:
+                        declared_panels.add(current_panel_ctx)
             continue
         if not s.startswith("|"):
             continue
@@ -527,6 +560,7 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
             p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", p_clean).strip()
             if p_clean:
                 recent_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
+                declared_panels.add(recent_panel_ctx)
             else:
                 recent_panel_ctx = ""
             # A Kind=='panel' row whose name matches its section heading establishes the owning panel
@@ -546,7 +580,9 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
             elif current_panel_from_match and recent_panel_ctx != current_panel_ctx:
                 current_panel_ctx = ""
                 current_panel_from_match = False
-        expected = infer_expected_parts(kind, where)
+        parsed_entries.append((inv_id, feature, kind_l, where, current_panel_ctx, recent_panel_ctx))
+    for inv_id, feature, kind_l, where, parent_p, recent_p in parsed_entries:
+        expected = infer_expected_parts(kind_l, where, known_panels=declared_panels)
         if kind_l in SURFACE_KINDS or expected:
             if not expected:
                 expected = {"Menus", "Tools", "Options bar", "Panels", "Dialogs", "Shortcuts"}
@@ -556,8 +592,8 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
                 kind=kind_l,
                 where=where,
                 expected_parts=expected,
-                parent_panel=current_panel_ctx,
-                recent_panel=recent_panel_ctx,
+                parent_panel=parent_p,
+                recent_panel=recent_p,
             )
     return rows
 
@@ -2719,6 +2755,41 @@ def run_self_test() -> int:
             "standalone-font-menu-enters-coverage",
             rc == 1 and any("missing-inventory-id" in e and "AI-1250" in e for e in errs),
             f"errs={errs}",
+        )
+
+        # 4d. Panel context-menu command (LR-0455, 'Keyword List context menu') requires Panels and rejects Menus-only
+        kw_inv = (
+            BASE_INVENTORY
+            + "| `LR-0444` | Keyword List panel | panel | Library right |\n"
+            + "| `LR-0455` | Put new keywords inside this keyword | command | Keyword List context menu |\n"
+        )
+        kw_in_menu = valid_txt.replace("`AI-0960`", "`LR-0455`")
+        rc, errs, _ = run_on(kw_in_menu, inv_text=kw_inv)
+        check_case(
+            "panel-context-menu-in-menus-fails",
+            rc == 1 and any("wrong-inventory-part" in e and "LR-0455" in e for e in errs),
+            f"errs={errs}",
+        )
+        kw_parts = dict(full_capture_parts)
+        kw_parts["Panels"] = list(full_capture_parts["Panels"]) + [
+            "Keyword List",
+            "Keyword List > Put new keywords inside this keyword",
+        ]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": kw_parts}),
+            encoding="utf-8",
+        )
+        kw_in_panels = valid_txt.replace(
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `Keyword List` | `right` | 1 | 4 | 1 | 1 | `no` | `panel` | `LR-0444` | `panel.keyword_list` | `Keyword List` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `Keyword List` | `right` | 1 | 4 | 2 | 2 | `no` | `panel-menu` | `LR-0455` | `panel.keyword_list.put_inside` | `Put new keywords inside this keyword` | `null` | `same` | `built` | `driven` | `same` |  |",
+        )
+        rc, errs, _ = run_on(kw_in_panels, inv_text=kw_inv)
+        check_case("panel-context-menu-in-panels-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": full_capture_parts}),
+            encoding="utf-8",
         )
 
         # 5. Aliased physical shortcuts (Ctrl+Esc vs Ctrl+Escape) collide
