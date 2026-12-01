@@ -532,49 +532,61 @@ def strip_panel_prefix(panel_name: str, feature: str) -> str:
 
 CONTAINER_BREADCRUMB_PREFIXES = {
     "window", "library", "develop", "map", "book", "slideshow", "print", "web",
-    "file", "edit", "object", "filter", "select", "view", "help", "application bar",
+    "file", "edit", "object", "filter", "select", "view", "help", "layer",
+    "type", "effect", "image", "application bar",
+}
+NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | {
+    "panel", "panels", "menu", "menus", "options", "toolbar", "shortcuts", "dialog", "preferences",
 }
 
 
-def extract_baseline_panel_names(where: str) -> set[str]:
-    """Extract normalized complete parent panel name(s) from an inventory Where string."""
+def extract_baseline_panel_names(where: str, feature: str = "") -> set[str]:
+    """Extract normalized complete parent panel name(s) from an inventory Where (and fallback Feature) string."""
     out: set[str] = set()
     raw = strip_md(where).strip()
-    if not raw:
-        return out
-    for alt in re.split(r"\s*;\s*|\s+/\s+", raw):
-        alt = alt.strip()
-        if not alt:
-            continue
-        crumbs = [c.strip() for c in alt.split(">") if c.strip()]
-        if not crumbs:
-            continue
-        chosen = ""
-        # Prefer the first breadcrumb explicitly naming a panel (e.g. 'Transform panel > Shape Properties')
-        for c in crumbs:
-            if re.search(r"\bpanels?\b", c, flags=re.IGNORECASE):
-                chosen = c
-                break
-        if not chosen:
-            if len(crumbs) >= 2 and crumbs[0].lower() in CONTAINER_BREADCRUMB_PREFIXES:
-                chosen = crumbs[1]
-            else:
-                chosen = crumbs[0]
-        chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
-        # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
-        chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
-        # Strip trailing UI qualifiers when 'panel' was absent (e.g. 'Window > Magic Wand menu')
-        chosen = re.sub(
-            r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
-            "",
-            chosen,
-            flags=re.IGNORECASE,
-        ).strip()
-        # Split compound panel lists ('Paragraph/Character', 'History or Snapshots', 'Color and Swatches')
-        for piece in re.split(r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+", chosen, flags=re.IGNORECASE):
-            p = re.sub(r"\s+", " ", piece).strip().lower()
-            if p and p not in ("panel", "panels", "menu", "menus", "window", "options"):
-                out.add(p)
+    if raw:
+        for alt in re.split(r"\s*;\s*|\s+/\s+", raw):
+            alt = alt.strip()
+            if not alt:
+                continue
+            crumbs = [c.strip() for c in alt.split(">") if c.strip()]
+            if not crumbs:
+                continue
+            chosen = ""
+            # Prefer the first breadcrumb explicitly naming a panel (e.g. 'Transform panel > Shape Properties')
+            for c in crumbs:
+                if re.search(r"\bpanels?\b", c, flags=re.IGNORECASE):
+                    chosen = c
+                    break
+            if not chosen:
+                if len(crumbs) >= 2 and crumbs[0].lower() in CONTAINER_BREADCRUMB_PREFIXES:
+                    chosen = crumbs[1]
+                else:
+                    chosen = crumbs[0]
+            has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
+            chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
+            # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
+            chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
+            # Strip trailing UI qualifiers when 'panel' was absent (e.g. 'Window > Magic Wand menu')
+            chosen = re.sub(
+                r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
+                "",
+                chosen,
+                flags=re.IGNORECASE,
+            ).strip()
+            # Split compound panel lists on '/' and ','; split on 'and'/'or' ONLY when plural 'panels' was used
+            # so singular proper panel names like '3D and Materials' stay intact.
+            split_pat = r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+" if has_plural_panels else r"\s*/\s*|\s*,\s*"
+            for piece in re.split(split_pat, chosen, flags=re.IGNORECASE):
+                p = re.sub(r"\s+", " ", piece).strip().lower()
+                if p and p not in NON_PANEL_LOCATION_WORDS:
+                    out.add(p)
+    if not out and feature:
+        feat_m = re.match(r"^(.+?)\s+panel\b", strip_md(feature).strip(), flags=re.IGNORECASE)
+        if feat_m:
+            fp = re.sub(r"\s+", " ", feat_m.group(1)).strip().lower()
+            if fp and fp not in NON_PANEL_LOCATION_WORDS:
+                out.add(fp)
     return out
 
 
@@ -1268,7 +1280,7 @@ def validate_map(
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
-                            base_panels = extract_baseline_panel_names(inv_row.where)
+                            base_panels = extract_baseline_panel_names(inv_row.where, inv_row.feature)
                             if panel_norm and base_panels and panel_norm not in base_panels:
                                 add(
                                     row.line,
@@ -2205,13 +2217,15 @@ def run_self_test() -> int:
             f"errs={errs}",
         )
 
-        # Unchanged verbatim pinned Illustrator & Lightroom panel-option records (AI-0010, AI-0179, AI-0390, AI-0499, LR-0781) must PASS cross-version validation
+        # Unchanged verbatim pinned Illustrator & Lightroom panel-option records (AI-0010, AI-0179, AI-0390, AI-0499, AI-0660, LR-0386, LR-0781) must PASS cross-version validation
         subpath_inv = (
             BASE_INVENTORY
             + "| `AI-0010` | Magic Wand options: Use All Layers | panel-option | Window > Magic Wand menu |\n"
             + "| `AI-0179` | Shape Properties (Transform/Properties panel) | panel-option | Transform panel > Shape Properties |\n"
             + "| `AI-0390` | Middle Eastern and South Asian composers and features | panel-option | Paragraph/Character panels |\n"
             + "| `AI-0499` | Gradient presets (30.0) | panel-option | Gradient panel dropdown |\n"
+            + "| `AI-0660` | 3D Lighting: presets Standard, Diffuse, Top Left, Right | panel-option | 3D and Materials > Lighting |\n"
+            + "| `LR-0386` | Metadata panel view EXIF | panel-option | View menu |\n"
             + "| `LR-0781` | Blending | panel-option | Develop > Color Grading |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
@@ -2223,6 +2237,10 @@ def run_self_test() -> int:
             "Paragraph > Middle Eastern and South Asian composers and features",
             "Gradient",
             "Gradient > presets",
+            "3D and Materials",
+            "3D and Materials > 3D Lighting: presets Standard, Diffuse, Top Left, Right",
+            "Metadata",
+            "Metadata > panel view EXIF",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2243,8 +2261,12 @@ def run_self_test() -> int:
             "| `default` | `Paragraph` | `right` | 1 | 5 | 2 | 2 | `no` | `panel-menu` | `AI-0390` | `panel.paragraph.me_sa` | `Middle Eastern and South Asian composers and features` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Gradient` | `right` | 1 | 6 | 1 | 1 | `no` | `panel` | `null` | `panel.gradient` | `Gradient` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Gradient` | `right` | 1 | 6 | 2 | 2 | `no` | `panel-menu` | `AI-0499` | `panel.gradient.presets` | `Gradient presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 7 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 7 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `3D and Materials` | `right` | 1 | 7 | 1 | 1 | `no` | `panel` | `null` | `panel.3d_materials` | `3D and Materials` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `3D and Materials` | `right` | 1 | 7 | 2 | 2 | `no` | `panel-menu` | `AI-0660` | `panel.3d_materials.lighting_presets` | `3D Lighting: presets Standard, Diffuse, Top Left, Right` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Metadata` | `right` | 1 | 8 | 1 | 1 | `no` | `panel` | `null` | `panel.metadata` | `Metadata` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Metadata` | `right` | 1 | 8 | 2 | 2 | `no` | `panel-menu` | `LR-0386` | `panel.metadata.exif` | `Metadata panel view EXIF` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 9 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
