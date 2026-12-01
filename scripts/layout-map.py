@@ -501,7 +501,15 @@ def infer_expected_parts(
         "panel" in w
         or "properties" in w
         or (bool(known_panels) and _where_names_declared_panel(w, known_panels))
-        or (bool(parent_panel) and not has_main_menu and "context menu" not in w and "toolbar" not in w and "tool rail" not in w and "shortcuts" not in w)
+        or (
+            bool(parent_panel)
+            and k in SURFACE_KINDS
+            and not has_main_menu
+            and "context menu" not in w
+            and "toolbar" not in w
+            and "tool rail" not in w
+            and "shortcuts" not in w
+        )
     )
     if has_control_bar and not has_main_menu:
         return {"Options bar", "Panels"} if has_panel else {"Options bar"}
@@ -2799,13 +2807,15 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(kw_in_panels, inv_text=kw_inv)
         check_case("panel-context-menu-in-panels-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
 
-        # 4e. Panel tab commands (AI-0657 Materials tab, AI-0659 Graphics tab under 3D and Materials) require Panels and reject Menus-only
+        # 4e. Panel tab commands (AI-0657 Materials tab, AI-0659 Graphics tab under 3D and Materials) require Panels and reject Menus-only;
+        # neighboring canvas-only behavior (AI-0655, 'Canvas') must NOT enter mandatory coverage.
         tab_inv = (
             BASE_INVENTORY
             + "\n## Effects: 3D and Materials\n\n"
             + "| ID | Feature | Kind | Where |\n"
             + "| --- | --- | --- | --- |\n"
             + "| `AI-0647` | 3D and Materials panel | panel | Window > 3D and Materials |\n"
+            + "| `AI-0655` | 3D rotation widget | behavior | Canvas |\n"
             + "| `AI-0657` | Add Adobe Substance material | command | Materials tab |\n"
             + "| `AI-0659` | Add graphic symbol to 3D surface | command | Graphics tab |\n"
         )
