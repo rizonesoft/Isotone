@@ -2,7 +2,7 @@
 
 The order to run every section in, from today to independently distributed releases of Stilus, Gesso, and Albumen and the first Isotone Graphics Suite bundle.
 
-> **Progress:** **49 of 876 sections complete (6%).** 876 sections (8 discovered); backlog 49 entries. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
+> **Progress:** **50 of 876 sections complete (6%).** 876 sections (8 discovered); backlog 49 entries. Derived from the Implementation Order tables by `python scripts/todo-graph.py plan --sync` -- never edited by hand.
 >
 > **Plan/graph parity.** Every numbered TODO section, open or shipped, appears in exactly one phase table row. `plan --check` enforces missing, unknown, duplicate, and status parity. Read live totals from the generated Progress line above and `python scripts/todo-graph.py query stats`; never repeat a fixed denominator in prose.
 
@@ -267,7 +267,7 @@ Stilus goes first among the apps on the native C++23 stack (`isotone::core`, `is
 |  ✔  | Section      | Deliverable                                                                   | Items |
 | :-: | ------------ | ----------------------------------------------------------------------------- | :---: |
 | [x] | `D00 T07 §4` | Re-plan Phase 2: Stilus foundation: composition, hygiene, triage, correctness |  14   |
-| [ ] | `D01 T13 §1` | The layout-map format, glossary, and binding rule                             |   8   |
+| [x] | `D01 T13 §1` | The layout-map format, glossary, and binding rule                             |   8   |
 | [ ] | `D01 T13 §2` | The layout-map checker                                                        |   5   |
 | [ ] | `D01 T13 §7` | Every layout and dialog section cites its map                                 |   4   |
 | [ ] | `D01 T13 §3` | The Stilus map from a driven Illustrator run                                  |   6   |

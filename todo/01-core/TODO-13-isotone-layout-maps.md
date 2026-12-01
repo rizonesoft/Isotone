@@ -53,7 +53,7 @@ track: C13
 
 | Order | Section | Deliverable                                            | Depends On                 | Status |
 | :---: | :-----: | ------------------------------------------------------ | -------------------------- | :----: |
-|   1   |   §1    | The layout-map format, glossary, and binding rule      | D00 T07 §4                 |  [ ]   |
+|   1   |   §1    | The layout-map format, glossary, and binding rule      | D00 T07 §4                 |  [x]   |
 |   2   |   §2    | The layout-map checker                                 | §1                         |  [ ]   |
 |   3   |   §7    | Every layout and dialog section cites its map          | §1                         |  [ ]   |
 |   4   |   §3    | The Stilus map from a driven Illustrator run           | §2                         |  [ ]   |
@@ -81,9 +81,12 @@ Design first: before any app's menus, tools, panels, or dialogs are built, `docs
 - [x] Extend principle 2 of `docs/design/README.md` from "Photoshop-familiar" to each app's own reference program (Gesso to Photoshop, Stilus to Illustrator, Albumen to Lightroom Classic) covering menus, tools, options bars, panels, dialogs, and terminology; add one line each to `docs/design/components/Menu/README.md`, `ToolRail/README.md`, `OptionsBar/README.md`, `Dialog/README.md`, and `docs/design/shell-layout.md` linking `docs/design/layout-maps/`. Done when: each file links `docs/design/layout-maps/`. Done 2026-12-01: updated all six files, reconciled Stilus's menu bar in `shell-layout.md`, `OptionsBar/README.md` control order, and `Menu/README.md` modifier order (`Ctrl+Shift+Alt+<Key>`).
 - [x] Add the binding clause to `standards/design-contract.md`: every surface that builds or changes a menu, tool rail, options bar, panel, or dialog implements its app's map (items, order, places, labels, defaults, shortcuts, statuses) and `glossary.md` terminology exactly, proved by the app's C++23 layout map conformance tests, and any difference needs a `**Design deviation:**` line. Done when: `standards/design-contract.md` names the maps, glossary, placement rule, dialogs, and conformance tests. Done 2026-12-01: added the scoped binding clause to `standards/design-contract.md` section 2 covering active app maps, glossary, placement rule, shared `isotone::ui` control boundary, conformance tests, and deviations.
 - [x] Regenerate the design page (`python scripts/build-design-site.py`) as `docs/design/EDITING.md` describes. Done when: `python scripts/build-design-site.py --check` exits 0 and `.github/workflows/pages.yml` passes on the commit. Done 2026-12-01: fixed relative link normalization in `scripts/build-design-site.py`, regenerated `docs/design/index.html`, verified `build-design-site.py --check` exits 0, verified all resolved `layout-maps` links in source and generated HTML, and confirmed `.github/workflows/pages.yml` (`design-pages`) run `46617020547` completed `success` on `480c4d9ba6df11d5965efcf78ed6e8dad46b15cf`.
-- [ ] Commit: `"design: layout maps, terminology glossary, and binding rule"` This commit.
+- [x] Commit: `"design: layout maps, terminology glossary, and binding rule"` This commit.
 
 **Test checkpoint:** Static analysis and driven run with evidence: `docs/design/layout-maps/README.md` (all seven parts, four statuses plus Availability, placement rule, contexts and shortcut profiles) and `docs/design/layout-maps/glossary.md` exist; `git grep -n "layout-maps" docs/design/README.md docs/design/components/Menu/README.md docs/design/components/ToolRail/README.md docs/design/components/OptionsBar/README.md docs/design/components/Dialog/README.md docs/design/shell-layout.md standards/design-contract.md` prints a line in each; `python scripts/build-design-site.py --check` exits 0 and the `pages.yml` CI run is green (quoted). Cheaper substitute that fails: a paragraph saying "follow Photoshop", which no checker or test can hold an app to.
+
+> **Verified:** 2026-12-01 | §1 | a6c054493ce123ea0c67d9fd19b689bb9ade6480
+> **Review:** `docs/reviews/d01-t13-s1.json`
 
 ## 2. The Layout-Map Checker
 

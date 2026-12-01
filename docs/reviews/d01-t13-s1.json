@@ -1,0 +1,99 @@
+{
+  "ref": "D01 T13 \u00a71",
+  "title": "The Layout-Map Format, Glossary, and Binding Rule",
+  "implementation_sha": "a6c054493ce123ea0c67d9fd19b689bb9ade6480",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/01-core/D01-T13-s1.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts/tests/test_layout_map_spec.py scripts/tests/test_build_design_site.py -> 10/10 OK",
+    "python scripts/build-design-site.py --check -> current (exit 0); pages.yml run 46617020547 success"
+  ],
+  "completion": {
+    "report": "docs/reviews/01-core/D01-T13-s1.md",
+    "verdict": "reconciled",
+    "candidate": "a6c054493ce123ea0c67d9fd19b689bb9ade6480",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/01-core/D01-T13-s1.md",
+    "candidate": "ecae603ae6751c7cfadfa35ae4fc5ba5fd2b70fa",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "ecae603ae6751c7cfadfa35ae4fc5ba5fd2b70fa",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "lenses": {
+      "docs-drift": "Does the range update every README, document, standard, skill and source comment that describes behaviour it changed? Name each one that still describes the old behaviour, with file:line and the sentence that is now false. A text that states the old behaviour is at least P2: the writer and the reviewers act on these documents, so a false one is a wrong result waiting to happen, and the stamp is refused while one remains."
+    },
+    "plan": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort_by_cli": {
+          "codex": "medium"
+        },
+        "followup_effort_by_cli": {
+          "codex": "low"
+        },
+        "lenses": [
+          "adversarial",
+          "consistency",
+          "integration",
+          "quality",
+          "optimization",
+          "source-defect",
+          "design",
+          "docs-drift"
+        ]
+      }
+    ],
+    "completion": {
+      "effort_by_cli": {
+        "codex": "medium"
+      },
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort_by_cli": {
+        "codex": "low"
+      },
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 17,
+  "pass_cap": 33
+}
