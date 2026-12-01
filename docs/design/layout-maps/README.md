@@ -82,7 +82,7 @@ Worked insertion sequence (adding Isotone's `Export WebP...` beside `Export As..
 For parts without visual separators:
 
 - **Terminology:** `own` Isotone terms append in a dedicated `Isotone-only terms` table with `Ref term = null` and `Notes` naming the closest domain concept.
-- **Shortcuts:** `own` shortcuts append in the profile's table with `Ref order = null` and must not collide with any reference binding in the same `(context, profile)`.
+- **Shortcuts:** `own` shortcuts append in the profile's table with `Ref order = null` and follow the collision scope rules below (unique within `(Context, Profile)` for `Scope = global`, and unique within `(Context, Profile, Dialog id)` for `Scope = dialog:<Dialog id>`).
 
 ## Scopes: Command IDs, Contexts, Shortcut Profiles, and Modifier Order
 
@@ -185,4 +185,4 @@ Example rows:
 
 ## Recorded defaults and cost of changing
 
-The seven-part schema, separated `Status` and `Availability`, separated `Ref order` and `Order`, `(context, profile)` shortcut uniqueness, and `Ctrl+Shift+Alt+<Key>` modifier order are the recorded defaults of `D01 T13 §1`. Changing any rule later requires updating this README, `scripts/layout-map.py` (`D01 T13 §2`), and the C++23 `LayoutMapConformance` parser (`D01 T13 §6`), then re-validating every committed map.
+The seven-part schema, separated `Status` and `Availability`, separated `Ref order` and `Order`, `(Context, Profile)` global and `(Context, Profile, Dialog id)` dialog-local shortcut uniqueness, and `Ctrl+Shift+Alt+<Key>` modifier order are the recorded defaults of `D01 T13 §1`. Changing any rule later requires updating this README, `scripts/layout-map.py` (`D01 T13 §2`), and the C++23 `LayoutMapConformance` parser (`D01 T13 §6`), then re-validating every committed map.
