@@ -665,43 +665,80 @@ def validate_map(
     def norm_cap_token(s: str) -> str:
         return re.sub(r"\s+", " ", s.strip().lower())
 
-    def extract_capture_items(val: object) -> set[str]:
+    def extract_capture_items(part_name: str, val: object) -> set[str]:
         if not isinstance(val, (list, dict)):
             return set()
         out: set[str] = set()
 
         def extract_dict_record(d: dict[object, object]) -> None:
-            sc_v = d.get("shortcut")
-            ac_v = d.get("action")
-            if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
-                out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
+            if part_name == "Shortcuts":
+                sc_v = d.get("shortcut")
+                ac_v = d.get("action")
+                if isinstance(sc_v, str) and isinstance(ac_v, str) and sc_v.strip() and ac_v.strip():
+                    out.add(norm_cap_token(f"{sc_v} > {ac_v}"))
                 return
-            tl_v = d.get("tool")
-            ct_v = d.get("control")
-            if isinstance(tl_v, str) and isinstance(ct_v, str) and tl_v.strip() and ct_v.strip():
-                out.add(norm_cap_token(f"{tl_v} > {ct_v}"))
-                return
-            dg_v = d.get("dialog")
-            if isinstance(dg_v, str) and isinstance(ct_v, str) and dg_v.strip() and ct_v.strip():
-                out.add(norm_cap_token(f"{dg_v} > {ct_v}"))
-                return
-            pn_v = d.get("panel")
-            it_v = d.get("item") or d.get("label") or d.get("control")
-            if isinstance(pn_v, str) and isinstance(it_v, str) and pn_v.strip() and it_v.strip():
-                out.add(norm_cap_token(f"{pn_v} > {it_v}"))
-                return
-            for single_key in ("path", "name", "tool", "panel"):
-                sv = d.get(single_key)
-                if isinstance(sv, str) and sv.strip():
-                    out.add(norm_cap_token(sv))
+            if part_name == "Options bar":
+                tl_v = d.get("tool")
+                ct_v = d.get("control")
+                if isinstance(tl_v, str) and isinstance(ct_v, str) and tl_v.strip() and ct_v.strip():
+                    out.add(norm_cap_token(f"{tl_v} > {ct_v}"))
                     return
-            # Mapping of parent name -> list of child strings (e.g. {"Selection tool": ["X coordinate"]})
-            for dk, dv in d.items():
-                if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
-                    pk = dk.strip()
-                    for child in dv:
-                        if isinstance(child, str) and child.strip():
-                            out.add(norm_cap_token(f"{pk} > {child}"))
+                for dk, dv in d.items():
+                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                        pk = dk.strip()
+                        for child in dv:
+                            if isinstance(child, str) and child.strip():
+                                out.add(norm_cap_token(f"{pk} > {child}"))
+                return
+            if part_name == "Dialogs":
+                dg_v = d.get("dialog")
+                ct_v = d.get("control")
+                if isinstance(dg_v, str) and isinstance(ct_v, str) and dg_v.strip() and ct_v.strip():
+                    out.add(norm_cap_token(f"{dg_v} > {ct_v}"))
+                    return
+                for dk, dv in d.items():
+                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                        pk = dk.strip()
+                        for child in dv:
+                            if isinstance(child, str) and child.strip():
+                                out.add(norm_cap_token(f"{pk} > {child}"))
+                return
+            if part_name == "Panels":
+                pn_v = d.get("panel")
+                it_v = d.get("item") or d.get("label") or d.get("control")
+                if isinstance(pn_v, str) and isinstance(it_v, str) and pn_v.strip() and it_v.strip():
+                    out.add(norm_cap_token(f"{pn_v} > {it_v}"))
+                    return
+                if isinstance(pn_v, str) and pn_v.strip() and not any(k in d for k in ("tool", "dialog", "shortcut")):
+                    out.add(norm_cap_token(pn_v))
+                    return
+                for dk, dv in d.items():
+                    if isinstance(dk, str) and dk.strip() and isinstance(dv, list):
+                        pk = dk.strip()
+                        for child in dv:
+                            if isinstance(child, str) and child.strip():
+                                out.add(norm_cap_token(f"{pk} > {child}"))
+                return
+            if part_name == "Menus":
+                pv_str = d.get("path")
+                if isinstance(pv_str, str) and pv_str.strip():
+                    out.add(norm_cap_token(pv_str))
+                    return
+                mn_v = d.get("menu")
+                it_v = d.get("item")
+                if isinstance(mn_v, str) and isinstance(it_v, str) and mn_v.strip() and it_v.strip():
+                    out.add(norm_cap_token(f"{mn_v} > {it_v}"))
+                return
+            if part_name == "Tools":
+                tv_str = d.get("tool") or d.get("name")
+                if isinstance(tv_str, str) and tv_str.strip() and not any(k in d for k in ("panel", "dialog", "control")):
+                    out.add(norm_cap_token(tv_str))
+                return
+            if part_name == "Terminology":
+                tm_str = d.get("term") or d.get("name")
+                if isinstance(tm_str, str) and tm_str.strip():
+                    out.add(norm_cap_token(tm_str))
+                return
 
         if isinstance(val, list):
             for item in val:
@@ -764,15 +801,17 @@ def validate_map(
                     for pk, pv in parts_obj.items():
                         pk_l = str(pk).strip().lower()
                         if pk_l in part_lookup:
-                            items_found = extract_capture_items(pv)
+                            canon_part = part_lookup[pk_l]
+                            items_found = extract_capture_items(canon_part, pv)
                             if items_found:
-                                captured_part_items.setdefault(part_lookup[pk_l], set()).update(items_found)
+                                captured_part_items.setdefault(canon_part, set()).update(items_found)
                 for tk, tv in cap_obj.items():
                     tk_l = str(tk).strip().lower()
                     if tk_l in part_lookup:
-                        items_found = extract_capture_items(tv)
+                        canon_part = part_lookup[tk_l]
+                        items_found = extract_capture_items(canon_part, tv)
                         if items_found:
-                            captured_part_items.setdefault(part_lookup[tk_l], set()).update(items_found)
+                            captured_part_items.setdefault(canon_part, set()).update(items_found)
                 if expected_ref_prog and expected_ref_prog not in cap_prog:
                     add(src_line, "bad-source", f"driven capture '{raw_p}' program '{cap_obj.get('program')}' does not match '{expected_ref_prog}'")
                     continue
@@ -904,6 +943,7 @@ def validate_map(
         ref_val = c.get(ref_col, "")
         is_separator = (part == "Menus" and ref_val == "---") or our_label == "---"
         inv_row = inventory.get(inv_id) if (inventory and not is_empty_or_null(inv_id)) else None
+        glossary_ref_val = inv_row.feature if (part == "Panels" and c.get("Item kind", "") != "panel" and inv_row is not None) else ref_val
 
         if status not in VALID_STATUSES:
             add(row.line, "unknown-status", f"unknown Status '{status}'")
@@ -965,16 +1005,17 @@ def validate_map(
                         if ik == "panel" and pn and not is_null(pn):
                             ref_key = pn
                         elif pn and not is_null(pn):
+                            # Prefer the reference inventory feature over Our label so glossary-renamed children match the reference capture
                             child_name = ""
-                            if ol and not is_null(ol):
-                                child_name = ol
-                            elif inv_id and inv_id in inventory:
+                            if inv_id and inv_id in inventory:
                                 feat = inventory[inv_id].feature.strip()
                                 for pref in (f"{pn}:", f"{pn} "):
                                     if feat.lower().startswith(pref.lower()):
                                         feat = feat[len(pref):].strip()
                                         break
                                 child_name = feat
+                            elif ol and not is_null(ol):
+                                child_name = ol
                             ref_key = f"{pn} > {child_name}" if child_name else f"{pn} > {inv_id or '(unknown)'}"
                     elif part == "Dialogs":
                         dg = c.get("Dialog", "")
@@ -1082,7 +1123,7 @@ def validate_map(
             # When Status == 'renamed' cites an approved Section 1 glossary entry, strip ONLY the
             # matched Section 1 ref_term(s) from ref_norm_check and STILL scan the remainder so a
             # compound label like 'Libraries: Search Adobe Stock' still triggers Adobe Stock omission.
-            ref_norm_check = normalize_label(ref_val)
+            ref_norm_check = normalize_label(glossary_ref_val)
             lbl_norm_check = normalize_label(our_label)
             if status == "renamed":
                 gm_chk = GLOSSARY_REF_RE.findall(notes)
@@ -1112,7 +1153,7 @@ def validate_map(
                 else:
                     if app_name and entry.apps and app_name not in entry.apps:
                         add(row.line, "glossary-app-mismatch", f"glossary:{gid} does not apply to app '{app_name}'")
-                    ref_norm = normalize_label(ref_val)
+                    ref_norm = normalize_label(glossary_ref_val)
                     iso_norm = normalize_label(our_label)
                     exact_indices = [idx for idx, t in enumerate(entry.ref_terms) if t.lower() == ref_norm]
                     if exact_indices:
@@ -1125,7 +1166,7 @@ def validate_map(
                         else:
                             matched_indices = []
                     if not matched_indices:
-                        add(row.line, "glossary-ref-mismatch", f"glossary:{gid} reference terms {entry.ref_terms} do not match '{ref_val}'")
+                        add(row.line, "glossary-ref-mismatch", f"glossary:{gid} reference terms {entry.ref_terms} do not match '{glossary_ref_val}'")
                     else:
                         if len(entry.ref_terms) == len(entry.isotone_terms) and len(entry.ref_terms) > 1:
                             allowed = [normalize_label(entry.isotone_terms[idx]) for idx in matched_indices]
@@ -1159,7 +1200,7 @@ def validate_map(
                     mapped_inv_parts[inv_id].add(part)
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         inv_feat_norm = normalize_label(inv_row.feature)
-                        ref_norm = normalize_label(ref_val)
+                        ref_norm = normalize_label(glossary_ref_val)
                         if inv_feat_norm and ref_norm and inv_feat_norm not in ref_norm and ref_norm not in inv_feat_norm:
                             add(
                                 row.line,
@@ -1920,7 +1961,7 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(valid_txt)
         check_case(
             "uncaptured-panel-child-wrong-parent-fails",
-            rc == 1 and any("unsupported-driven-source" in e and "Magic Wand > Tolerance" in e for e in errs),
+            rc == 1 and any("unsupported-driven-source" in e and "magic wand > tolerance" in e.lower() for e in errs),
             f"errs={errs}",
         )
 
@@ -1966,6 +2007,49 @@ def run_self_test() -> int:
         check_case(
             "uncaptured-omitted-panel-child-fails",
             rc == 1 and any("unsupported-driven-source" in e and "magic wand > tolerance" in e.lower() for e in errs),
+            f"errs={errs}",
+        )
+
+        # Wrong structured entity type in Options bar (panel record cannot certify a tool control)
+        wrong_entity_opt: dict[str, object] = dict(full_capture_parts)
+        wrong_entity_opt["Options bar"] = [{"panel": "Selection tool", "item": "X coordinate"}]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": wrong_entity_opt}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(valid_txt)
+        check_case(
+            "wrong-entity-type-in-options-bar-fails",
+            rc == 1 and any("unsupported-driven-source" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Glossary-renamed panel child must match REFERENCE inventory feature, NOT the Isotone replacement label!
+        renamed_panel_inv = BASE_INVENTORY + "| `AI-0969` | Magic Wand: Image Trace | panel-menu | Magic Wand panel |\n"
+        renamed_panel_map = valid_txt.replace(
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `Magic Wand` | `right` | 1 | 2 | 3 | 3 | `no` | `panel-menu` | `AI-0969` | `panel.magic_wand.trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+        )
+        ref_label_panels = dict(full_capture_parts)
+        ref_label_panels["Panels"] = list(full_capture_parts["Panels"]) + ["Magic Wand > Image Trace"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": ref_label_panels}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(renamed_panel_map, inv_text=renamed_panel_inv)
+        check_case("renamed-panel-child-ref-label-passes", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        repl_only_panels = dict(full_capture_parts)
+        repl_only_panels["Panels"] = list(full_capture_parts["Panels"]) + ["Magic Wand > Vector Trace"]
+        (cap_dir / "illustrator-30.8.json").write_text(
+            json.dumps({"program": "Illustrator", "version": "30.8", "parts": repl_only_panels}),
+            encoding="utf-8",
+        )
+        rc, errs, _ = run_on(renamed_panel_map, inv_text=renamed_panel_inv)
+        check_case(
+            "renamed-panel-child-replacement-only-fails",
+            rc == 1 and any("unsupported-driven-source" in e and "Magic Wand > Image Trace" in e for e in errs),
             f"errs={errs}",
         )
 
