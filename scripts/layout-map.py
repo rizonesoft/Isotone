@@ -103,6 +103,23 @@ VALID_KEY_NAMES = {
     "Left", "Right", "Plus", "Minus", "Comma", "Period", "Slash", "Backslash",
     "Semicolon", "Quote", "Backtick", "BracketLeft", "BracketRight",
 }
+KEY_ALIASES = {
+    "Esc": "Escape",
+    "Return": "Enter",
+    "Del": "Delete",
+    "Ins": "Insert",
+    "+": "Plus",
+    "-": "Minus",
+    ",": "Comma",
+    ".": "Period",
+    "/": "Slash",
+    "\\": "Backslash",
+    ";": "Semicolon",
+    "'": "Quote",
+    "`": "Backtick",
+    "[": "BracketLeft",
+    "]": "BracketRight",
+}
 FUNC_KEY_RE = re.compile(r"^F(?:[1-9]|1[0-9]|2[0-4])$")
 SINGLE_KEY_RE = re.compile(r"^[A-Z0-9\[\]\\;',./`=-]$")
 SINGLE_LETTER_RE = re.compile(r"^[A-Z]$")
@@ -124,6 +141,17 @@ DEFAULT_PROFILE_BY_APP = {
     "gesso": "default",
     "albumen": "default",
 }
+
+APP_REFERENCE_SPEC: dict[str, tuple[str, str]] = {
+    "stilus": ("illustrator", "illustrator-"),
+    "gesso": ("photoshop", "photoshop-"),
+    "albumen": ("lightroom classic", "lightroom-classic-"),
+}
+
+MAIN_MENU_PREFIX_RE = re.compile(
+    r"\b(?:file|edit|image|layer|type|select|filter|effect|object|view|window|help|photo|library|develop|metadata|settings)\s*>",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -224,6 +252,13 @@ def parse_positive_int(val: str) -> int | None:
     return None
 
 
+def parse_version_tuple(ver: str) -> tuple[int, ...] | None:
+    nums = re.findall(r"\d+", ver)
+    if not nums:
+        return None
+    return tuple(int(x) for x in nums)
+
+
 def validate_shortcut_syntax(shortcut: str) -> bool:
     """Validate canonical Ctrl+Shift+Alt+<Key> modifier order."""
     s = strip_md(shortcut)
@@ -251,6 +286,21 @@ def validate_shortcut_syntax(shortcut: str) -> bool:
             return False
         last_rank = rank
     return bool(key in VALID_KEY_NAMES or FUNC_KEY_RE.match(key) or SINGLE_KEY_RE.match(key) or key == "+")
+
+
+def canonicalize_shortcut(shortcut: str) -> str:
+    """Normalize equivalent physical key spellings (e.g. Ctrl+Esc == Ctrl+Escape)."""
+    s = strip_md(shortcut)
+    if s == "+":
+        return "Plus"
+    if s.endswith("++"):
+        parts = s[:-2].split("+") + ["+"]
+    else:
+        parts = s.split("+")
+    if not parts:
+        return s
+    key = KEY_ALIASES.get(parts[-1], parts[-1])
+    return "+".join(parts[:-1] + [key])
 
 
 def parse_glossary(path: Path) -> GlossaryData:
@@ -382,7 +432,7 @@ def required_maps_from_todo13(todo_dir: Path) -> set[str]:
 
 
 def infer_expected_parts(kind: str, where: str) -> set[str]:
-    """Derive mandatory target part(s). Dialogs/Preferences MUST be mapped in Dialogs."""
+    """Derive mandatory target part(s). Dialogs/Preferences -> Dialogs; panel-only commands -> Panels."""
     k = kind.strip().lower()
     w = where.strip().lower()
 
@@ -395,20 +445,24 @@ def infer_expected_parts(kind: str, where: str) -> set[str]:
     if k in ("panel", "panel-option"):
         return {"Panels"}
 
+    # Panel-only commands (e.g. 'Pathfinder panel menu') belong in Panels, NOT main Menus
+    has_panel = "panel" in w or "properties" in w
+    has_main_menu = bool(MAIN_MENU_PREFIX_RE.search(w)) or bool(re.search(r"\b(?:top-level|main)\s+menu\b", w)) or (
+        "menu" in w and "panel menu" not in w and "context menu" not in w
+    )
+    if has_panel and not has_main_menu:
+        return {"Panels"}
+
     parts: set[str] = set()
     if "toolbar" in w or "tool rail" in w:
         parts.add("Tools")
     if "options bar" in w or "control bar" in w or "control panel" in w:
         parts.add("Options bar")
-    if "panel" in w or "properties" in w:
+    if has_panel:
         parts.add("Panels")
     if "shortcuts" in w:
         parts.add("Shortcuts")
-    if (
-        k in ("command", "adjustment", "filter", "filter-option", "effect")
-        or "menu" in w
-        or re.search(r"\b(?:file|edit|image|layer|type|select|filter|effect|object|view|window|help|photo|library|develop|metadata|settings)\s*>", w)
-    ):
+    if has_main_menu or (k in ("command", "adjustment", "filter", "filter-option", "effect") and not parts):
         parts.add("Menus")
     return parts
 
@@ -456,9 +510,14 @@ def normalize_label(text: str) -> str:
     return s.lower()
 
 
-def labels_match_same(part: str, ref_val: str, our_label: str) -> bool:
-    rn = normalize_label(ref_val)
+def labels_match_same(part: str, ref_val: str, our_label: str, *, inv_feature: str = "", item_kind: str = "") -> bool:
     on = normalize_label(our_label)
+    if part == "Panels" and item_kind in ("footer-button", "panel-menu"):
+        if inv_feature:
+            fn = normalize_label(inv_feature)
+            return on == fn or fn.endswith(" " + on) or on in fn
+        return bool(on)
+    rn = normalize_label(ref_val)
     if rn == on:
         return True
     if part == "Tools":
@@ -484,10 +543,15 @@ def validate_map(
 ) -> tuple[list[Finding], str]:
     findings: list[Finding] = []
     rel = map_path.name
-    lines = map_path.read_text(encoding="utf-8").splitlines()
 
     def add(line_no: int, rule: str, msg: str) -> None:
         findings.append(Finding(rel, line_no, rule, msg))
+
+    try:
+        lines = map_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        add(1, "unreadable-map", f"cannot read layout map as UTF-8: {exc}")
+        return findings, f"layout-map: {rel} -- unreadable"
 
     # 1. Parse header metadata and part structure
     header: dict[str, tuple[int, str]] = {}
@@ -536,37 +600,49 @@ def validate_map(
                 add(i + 1, "malformed-table", "pipe row without valid separator header")
         i += 1
 
-    # Validate header fields
+    # Validate header fields & bind App -> Reference program -> Baseline inventory
     app_name = ""
     if "app" not in header:
         add(1, "missing-header", "missing required '- **App:**' header")
     else:
         app_name = strip_md(header["app"][1]).lower()
 
+    expected_ref_prog, expected_base_prefix = APP_REFERENCE_SPEC.get(app_name, ("", ""))
+
     captured_ver = ""
     if "reference program and captured version" not in header:
         add(1, "missing-header", "missing required '- **Reference program and captured version:**' header")
     else:
-        captured_ver = extract_version_token(header["reference program and captured version"][1]) or ""
+        ref_line, ref_hdr_val = header["reference program and captured version"]
+        captured_ver = extract_version_token(ref_hdr_val) or ""
         if not captured_ver:
-            add(header["reference program and captured version"][0], "missing-captured-version", "Reference program and captured version must include a numeric version (for example 30.8.2 or 28.0)")
+            add(ref_line, "missing-captured-version", "Reference program and captured version must include a numeric version (for example 30.8.2 or 28.0)")
+        if expected_ref_prog and expected_ref_prog not in ref_hdr_val.lower():
+            add(ref_line, "app-reference-mismatch", f"App '{app_name}' requires reference program '{expected_ref_prog}', got '{ref_hdr_val}'")
 
     baseline_path: Path | None = None
     baseline_ver = ""
     if "parity baseline" not in header:
         add(1, "missing-header", "missing required '- **Parity baseline:**' header")
     else:
-        bm = re.search(r"([A-Za-z0-9._-]+\.md)", header["parity baseline"][1])
+        base_line, base_hdr_val = header["parity baseline"]
+        bm = re.search(r"([A-Za-z0-9._-]+\.md)", base_hdr_val)
         if not bm:
-            add(header["parity baseline"][0], "bad-baseline", "Parity baseline must name a .md inventory file")
+            add(base_line, "bad-baseline", "Parity baseline must name a .md inventory file")
         else:
-            cand = inventory_dir / bm.group(1)
+            base_name = bm.group(1)
+            if expected_base_prefix and not base_name.lower().startswith(expected_base_prefix):
+                add(base_line, "app-baseline-mismatch", f"App '{app_name}' requires parity baseline '{expected_base_prefix}*.md', got '{base_name}'")
+            cand = inventory_dir / base_name
             if not cand.is_file():
-                add(header["parity baseline"][0], "missing-baseline", f"baseline inventory file not found: {bm.group(1)}")
+                add(base_line, "missing-baseline", f"baseline inventory file not found: {base_name}")
             else:
                 baseline_path = cand
-                baseline_ver = extract_version_token(bm.group(1)) or ""
+                baseline_ver = extract_version_token(base_name) or ""
 
+    # Track whether header declares valid driven capture(s) (global or per-part)
+    has_valid_driven_capture = False
+    driven_parts_declared: set[str] = set()
     if "part sources" not in header:
         add(1, "missing-header", "missing required '- **Part sources:**' header")
     else:
@@ -586,7 +662,18 @@ def validate_map(
                 continue
             if not p_abs.is_file():
                 add(src_line, "missing-source", f"driven capture source file not found (must be a regular file): {raw_p}")
-        if not re.search(r"(?:driven:|docs:https?://)", src_val):
+            else:
+                has_valid_driven_capture = True
+                # Check if scoped to a specific part name immediately preceding 'driven:'
+                prefix_text = src_val[: dm.start()].lower()
+                matched_part = False
+                for p_short in PART_SHORT.values():
+                    if re.search(rf"\b{re.escape(p_short.lower())}\s*[:(]?\s*$", prefix_text):
+                        driven_parts_declared.add(p_short)
+                        matched_part = True
+                if not matched_part:
+                    driven_parts_declared.update(PART_SHORT.values())
+        if not re.search(r"(?:driven:|docs:\s*https?://)", src_val):
             add(src_line, "bad-source", "Part sources must name 'driven: <path>' or 'docs: <https://...>'")
 
     # Validate 7 parts presence and order
@@ -606,6 +693,8 @@ def validate_map(
             add(header["parity baseline"][0], "empty-inventory", f"baseline inventory parsed to 0 surface rows: {baseline_path.name}")
 
     version_mismatch = bool(captured_ver and baseline_ver and captured_ver != baseline_ver)
+    cap_ver_tuple = parse_version_tuple(captured_ver) if captured_ver else None
+    base_ver_tuple = parse_version_tuple(baseline_ver) if baseline_ver else None
     default_profile = DEFAULT_PROFILE_BY_APP.get(app_name, "default")
 
     # Validate table columns and collect rows
@@ -680,6 +769,7 @@ def validate_map(
         )
         ref_val = c.get(ref_col, "")
         is_separator = (part == "Menus" and ref_val == "---") or our_label == "---"
+        inv_row = inventory.get(inv_id) if (inventory and not is_empty_or_null(inv_id)) else None
 
         if status not in VALID_STATUSES:
             add(row.line, "unknown-status", f"unknown Status '{status}'")
@@ -711,8 +801,12 @@ def validate_map(
         baseline_note = c.get("Baseline note", "same")
         if part != "Terminology":
             src = c.get("Source", "")
-            if src != "driven" and not re.match(r"^docs:https?://\S+$", src):
+            if src == "driven":
+                if not has_valid_driven_capture or part not in driven_parts_declared:
+                    add(row.line, "unsupported-driven-source", f"row claims Source 'driven' for {part}, but header Part sources declares no valid driven capture for {part}")
+            elif not re.match(r"^docs:https?://\S+$", src):
                 add(row.line, "bad-source", f"Source must be 'driven' or 'docs:https://...', got '{src}'")
+
             bn_m = BASELINE_NOTE_RE.match(baseline_note)
             if not bn_m:
                 add(row.line, "bad-baseline-note", f"invalid Baseline note '{baseline_note}'")
@@ -722,6 +816,18 @@ def validate_map(
                     add(row.line, "bad-baseline-note", f"added-in row must have Inventory id 'null', got '{inv_id}'")
                 if bn_kind in ("same", "moved", "renamed", "added") and captured_ver and bn_ver != captured_ver:
                     add(row.line, "stale-baseline-note", f"Baseline note '{baseline_note}' version '{bn_ver}' does not match captured version '{captured_ver}'")
+                if bn_kind == "removed" and bn_ver:
+                    rem_t = parse_version_tuple(bn_ver)
+                    if rem_t is None:
+                        add(row.line, "stale-baseline-note", f"removed-in version '{bn_ver}' is not a valid version")
+                    elif cap_ver_tuple is not None and base_ver_tuple is not None:
+                        low = min(base_ver_tuple[0], cap_ver_tuple[0])
+                        high = max(base_ver_tuple[0], cap_ver_tuple[0])
+                        if rem_t[0] < low - 5 or rem_t[0] > high:
+                            add(row.line, "stale-baseline-note", f"removed-in-{bn_ver} is outside plausible range for baseline {baseline_ver} / capture {captured_ver}")
+                if bn_kind in ("moved", "renamed"):
+                    if not re.search(r"(?:was:|from:|formerly\b|baseline:)", notes, re.IGNORECASE):
+                        add(row.line, "missing-reconciliation-note", f"{baseline_note} row must record former baseline path or label in Notes (for example 'was: <old>')")
 
         # Field applicability by Status
         if part != "Terminology":
@@ -781,7 +887,16 @@ def validate_map(
             if is_empty_or_null(our_label):
                 add(row.line, "missing-our-label", f"{status} row requires {label_col}")
 
-        # Glossary & exact label checks
+            # Enforce Glossary Section 3 (omitted cloud/ecosystem terms cannot be built/planned)
+            ref_norm_check = normalize_label(ref_val)
+            lbl_norm_check = normalize_label(our_label)
+            for om_term in glossary.omitted_terms:
+                omt = om_term.lower()
+                if len(omt) >= 4 and (re.search(rf"\b{re.escape(omt)}\b", ref_norm_check) or re.search(rf"\b{re.escape(omt)}\b", lbl_norm_check)):
+                    add(row.line, "glossary-omitted-term", f"term '{om_term}' is omitted in glossary.md Section 3 and cannot have Status '{status}'")
+                    break
+
+        # Glossary & exact paired replacement / same-label checks
         if status == "renamed":
             g_matches = GLOSSARY_REF_RE.findall(notes)
             if not g_matches:
@@ -796,15 +911,25 @@ def validate_map(
                         add(row.line, "glossary-app-mismatch", f"glossary:{gid} does not apply to app '{app_name}'")
                     ref_norm = normalize_label(ref_val)
                     iso_norm = normalize_label(our_label)
-                    ref_ok = any(t.lower() == ref_norm or t.lower() in ref_norm for t in entry.ref_terms)
-                    iso_ok = any(iso_norm == normalize_label(t) for t in entry.isotone_terms)
-                    if not ref_ok:
+                    matched_indices = [
+                        idx for idx, t in enumerate(entry.ref_terms)
+                        if t.lower() == ref_norm or t.lower() in ref_norm
+                    ]
+                    if not matched_indices:
                         add(row.line, "glossary-ref-mismatch", f"glossary:{gid} reference terms {entry.ref_terms} do not match '{ref_val}'")
-                    if not iso_ok:
-                        add(row.line, "glossary-label-mismatch", f"Our label '{our_label}' does not match glossary:{gid} exact replacements {entry.isotone_terms}")
+                    else:
+                        # When ref_terms and isotone_terms have 1:1 positional pairing, enforce the exact pair!
+                        if len(entry.ref_terms) == len(entry.isotone_terms) and len(entry.ref_terms) > 1:
+                            allowed = [normalize_label(entry.isotone_terms[idx]) for idx in matched_indices]
+                        else:
+                            allowed = [normalize_label(t) for t in entry.isotone_terms]
+                        if iso_norm not in allowed:
+                            add(row.line, "glossary-label-mismatch", f"Our label '{our_label}' does not match glossary:{gid} allowed replacement(s) {allowed}")
         elif status == "same" and not is_separator:
-            if part != "Shortcuts" and not labels_match_same(part, ref_val, our_label):
-                add(row.line, "same-label-mismatch", f"same row {label_col} '{our_label}' does not match reference '{ref_val}'")
+            ikind = c.get("Item kind", "").lower() if part == "Panels" else ""
+            inv_feat = inv_row.feature if inv_row else ""
+            if part != "Shortcuts" and not labels_match_same(part, ref_val, our_label, inv_feature=inv_feat, item_kind=ikind):
+                add(row.line, "same-label-mismatch", f"same row {label_col} '{our_label}' does not match reference '{inv_feat or ref_val}'")
             ref_norm = normalize_label(ref_val)
             kept_hit = any(k.lower() in ref_norm for k in glossary.kept_verbatim)
             if not kept_hit:
@@ -820,7 +945,6 @@ def validate_map(
         # Inventory cross-check & version-mismatch reconciliation
         if not is_empty_or_null(inv_id):
             if inventory:
-                inv_row = inventory.get(inv_id)
                 if inv_row is None:
                     add(row.line, "unknown-inventory-id", f"inventory id '{inv_id}' not found in baseline inventory")
                 else:
@@ -966,7 +1090,6 @@ def validate_map(
     # Pass C: container ordering, monotonic Ref order IN DISPLAY ORDER, own analog + immediate separator placement
     for ckey, crows in ordered_containers.items():
         part = ckey[0]
-        # 1. Contiguous 1..N Order check
         displayed: list[tuple[int, TableRow]] = []
         seen_o: set[int] = set()
         for r in crows:
@@ -980,7 +1103,6 @@ def validate_map(
         if ord_vals and sorted(ord_vals) != list(range(1, len(ord_vals) + 1)):
             add(crows[0].line, "non-contiguous-order", f"Order values {ord_vals} in {ckey} are not contiguous 1..{len(ord_vals)}")
 
-        # 2. Strictly increasing Ref order in DISPLAY Order (swapping Order cells must fail!)
         displayed_sorted = [r for _, r in sorted(displayed, key=lambda pair: (pair[0], pair[1].line))]
         last_ref: int | None = None
         for r in displayed_sorted:
@@ -990,7 +1112,6 @@ def validate_map(
                     add(r.line, "ref-order-violation", f"Ref order {ro} is not strictly greater than previous {last_ref} in display Order of {ckey}")
                 last_ref = ro
 
-        # 3. Own row placement rules (in display Order)
         if part == "Shortcuts":
             seen_own = False
             for r in displayed_sorted:
@@ -1003,7 +1124,6 @@ def validate_map(
             def is_sep_row(r: TableRow) -> bool:
                 return (part == "Menus" and r.cells.get("Ref path", "") == "---") or r.cells.get("Our label", "") == "---"
 
-            # Map each reference identifier to its index in displayed_sorted
             ref_index: dict[str, int] = {}
             for idx, r in enumerate(displayed_sorted):
                 if r.cells.get("Status", "") != "own" and not is_sep_row(r):
@@ -1035,7 +1155,6 @@ def validate_map(
                     add(r.line, "missing-own-separator", f"own row '{r.cells.get('Our id', '')}' must be placed behind a separator ('---') after its analog '{analog_target}' in {ckey}")
                     continue
                 first_sep = sep_positions[0]
-                # No unrelated non-own reference row may sit between the analog and the own separator
                 intervening_ref = [
                     br for br in between[:first_sep]
                     if br.cells.get("Status", "") != "own" and not is_sep_row(br)
@@ -1068,7 +1187,7 @@ def validate_map(
             lines_list = sorted(b_map.values())
             add(lines_list[1], "inconsistent-button-order", f"dialog '{did}' ({ctx}) has inconsistent Button order values: {list(b_map.keys())}")
 
-    # Pass E: Context inheritance, ambiguous overrides, and effective shortcut collisions
+    # Pass E: Context inheritance, ambiguous overrides, and canonicalized effective shortcut collisions
     all_contexts = sorted(set(ctx_appearances.keys()) | {b[1] for b in raw_bindings})
     concrete_contexts = [c for c in all_contexts if c != "common"] or ["default"]
     common_apps = ctx_appearances.get("common", {})
@@ -1104,7 +1223,7 @@ def validate_map(
     all_profiles = sorted({b[2] for b in raw_bindings} | {default_profile})
     for mode in concrete_contexts:
         for prof in all_profiles:
-            eff_global: dict[str, list[tuple[TableRow, str, str, str]]] = defaultdict(list)  # sc -> [(row, part, group, shift_cycle)]
+            eff_global: dict[str, list[tuple[TableRow, str, str, str]]] = defaultdict(list)
             eff_dialog: dict[tuple[str, str], list[TableRow]] = defaultdict(list)
 
             alt_rebound_ids: set[tuple[str, str]] = set()
@@ -1119,7 +1238,6 @@ def validate_map(
                 our_id = row.cells.get("Our id", "")
                 if ctx == "common" and (row.part, loc, our_id) in overridden_common[mode]:
                     continue
-                # Inherit ALL default_profile bindings (including default-profile Part 7 gestures) unless rebound in prof
                 if p == prof:
                     pass
                 elif prof != default_profile and p == default_profile:
@@ -1128,8 +1246,9 @@ def validate_map(
                 else:
                     continue
 
+                canon_sc = canonicalize_shortcut(sc)
                 if scope == "global":
-                    for prev_row, prev_part, prev_grp, prev_cycle in eff_global[sc]:
+                    for prev_row, prev_part, prev_grp, prev_cycle in eff_global[canon_sc]:
                         same_tool_letter_cycle = (
                             row.part == "Tools"
                             and prev_part == "Tools"
@@ -1137,25 +1256,25 @@ def validate_map(
                             and grp != ""
                             and sc_cycle == "yes"
                             and prev_cycle == "yes"
-                            and bool(SINGLE_LETTER_RE.match(sc))
+                            and bool(SINGLE_LETTER_RE.match(canon_sc))
                         )
                         if not same_tool_letter_cycle and our_id != prev_row.cells.get("Our id", ""):
                             add(
                                 row.line,
                                 "duplicate-shortcut",
-                                f"shortcut '{sc}' in ({mode}, {prof}) collides with '{prev_row.cells.get('Our id', '')}' (line {prev_row.line})",
+                                f"shortcut '{sc}' (canonical '{canon_sc}') in ({mode}, {prof}) collides with '{prev_row.cells.get('Our id', '')}' (line {prev_row.line})",
                             )
-                    eff_global[sc].append((row, row.part, grp, sc_cycle))
+                    eff_global[canon_sc].append((row, row.part, grp, sc_cycle))
                 elif scope.startswith("dialog:"):
                     dlg_id = scope.split(":", 1)[1]
-                    for prev_row in eff_dialog[(dlg_id, sc)]:
+                    for prev_row in eff_dialog[(dlg_id, canon_sc)]:
                         if our_id != prev_row.cells.get("Our id", ""):
                             add(
                                 row.line,
                                 "duplicate-dialog-shortcut",
-                                f"dialog shortcut '{sc}' in ({mode}, {prof}, {dlg_id}) collides with '{prev_row.cells.get('Our id', '')}' (line {prev_row.line})",
+                                f"dialog shortcut '{sc}' (canonical '{canon_sc}') in ({mode}, {prof}, {dlg_id}) collides with '{prev_row.cells.get('Our id', '')}' (line {prev_row.line})",
                             )
-                    eff_dialog[(dlg_id, sc)].append(row)
+                    eff_dialog[(dlg_id, canon_sc)].append(row)
 
     # Pass F: Inventory coverage (zero dialog or Preferences exclusions)
     placed_count = 0
@@ -1243,6 +1362,7 @@ BASE_INVENTORY = """# Synthetic Test Inventory
 | `AI-0099` | Rectangle tool (M) | tool | Toolbar > Shape group | Draws rectangles |
 | `AI-0100` | Ellipse tool (M) | tool | Toolbar > Shape group | Draws ellipses |
 | `AI-0107` | Magic Wand tolerance | panel-option | Magic Wand panel | Tolerance control |
+| `AI-0202` | Make Compound Shape | command | Pathfinder panel menu | Compound shape command |
 | `AI-0237` | X coordinate | tool-option | Options bar > Selection | X position |
 | `AI-0822` | Layers panel (F7) | panel | Window > Layers | Layer tree |
 | `AI-0957` | New Document Width | dialog | File > New | New Document dialog |
@@ -1261,6 +1381,7 @@ BASE_GLOSSARY = """# Test Glossary
 | Glossary id | Reference term | Isotone term | Apps | Inventory hits | Reason |
 | --- | --- | --- | --- | :---: | --- |
 | `glossary:image-trace` | `Image Trace` | `Vector Trace` | Stilus | 0 / 25 / 0 | Adobe trademark |
+| `glossary:generative-fill` | `Generative Fill` / `Generative Expand` / `Generative Recolor` | `AI Fill` / `AI Expand` / `AI Recolor` | Gesso, Stilus | 98 / 64 / 14 | Adobe Firefly |
 | `glossary:neural-filters` | `Neural Filters` | `AI Filters` | Gesso | 54 / 0 / 0 | Adobe trademark |
 
 ## 2. Kept verbatim (`Status: same`)
@@ -1305,13 +1426,22 @@ BASE_TODO13 = """# TODO-13
 """
 
 
-def build_valid_map(capture_rel: str, *, cap_ver: str = "30.8", baseline_name: str = "illustrator-30.8.md", baseline_note: str = "same") -> str:
+def build_valid_map(
+    capture_rel: str,
+    *,
+    ref_prog: str = "Illustrator",
+    cap_ver: str = "30.8",
+    baseline_name: str = "illustrator-30.8.md",
+    baseline_note: str = "same",
+    part_sources_override: str | None = None,
+) -> str:
+    ps_line = part_sources_override if part_sources_override is not None else f"driven: {capture_rel}"
     return f"""# Stilus Layout Map
 
 - **App:** Stilus
-- **Reference program and captured version:** Illustrator {cap_ver}
+- **Reference program and captured version:** {ref_prog} {cap_ver}
 - **Parity baseline:** `{baseline_name}`
-- **Part sources:** driven: {capture_rel}
+- **Part sources:** {ps_line}
 
 ## 1. Menus
 
@@ -1328,7 +1458,7 @@ def build_valid_map(capture_rel: str, *, cap_ver: str = "30.8", baseline_name: s
 ### Object
 
 | Context | Ref order | Order | Ref path | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |
-| --- | --- | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| --- | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `default` | 1 | 1 | `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `{baseline_note}` | `glossary:image-trace` |
 
 ## 2. Tools
@@ -1351,7 +1481,9 @@ def build_valid_map(capture_rel: str, *, cap_ver: str = "30.8", baseline_name: s
 | --- | --- | --- | :---: | :---: | :---: | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `default` | `Layers` | `right` | 1 | 1 | 1 | 1 | `no` | `panel` | `AI-0822` | `panel.layers` | `Layers` | `F7` | `same` | `built` | `driven` | `{baseline_note}` |  |
 | `default` | `Magic Wand` | `right` | 1 | 2 | 1 | 1 | `no` | `panel` | `null` | `panel.magic_wand` | `Magic Wand` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
-| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Magic Wand` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
+| `default` | `Magic Wand` | `right` | 1 | 2 | 2 | 2 | `no` | `panel-menu` | `AI-0107` | `panel.magic_wand.tol` | `Tolerance` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
+| `default` | `Pathfinder` | `right` | 1 | 3 | 1 | 1 | `no` | `panel` | `null` | `panel.pathfinder` | `Pathfinder` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
+| `default` | `Pathfinder` | `right` | 1 | 3 | 2 | 2 | `no` | `panel-menu` | `AI-0202` | `panel.pathfinder.compound` | `Make Compound Shape` | `null` | `same` | `built` | `driven` | `{baseline_note}` |  |
 
 ## 5. Dialogs
 
@@ -1439,56 +1571,163 @@ def run_self_test() -> int:
         rc, errs, sums = run_on(None)
         check_case("empty-maps-ok", rc == 0 and "0 map(s) present" in sums[0], f"rc={rc} errs={errs} sums={sums}")
 
-        # 2. Valid baseline map -> exit 0 and exact counts (13/13 inventory)
+        # 2. Valid baseline map -> exit 0 and EXACT all-7-part + all-4-status + 14/14 inventory counts (with Tolerance panel child!)
         rc, errs, sums = run_on(valid_txt)
+        expected_sum = (
+            "layout-map: stilus.md -- "
+            "parts(Menus=6, Tools=3, Options bar=1, Panels=5, Dialogs=2, Terminology=2, Shortcuts=4); "
+            "status(same=17, renamed=2, own=3, omitted=1); inventory 14/14"
+        )
+        check_case("valid-map-exact-counts", rc == 0 and not errs and sums == [expected_sum], f"rc={rc} errs={errs} sums={sums}")
+
+        # 3. Wrong reference program & unsupported driven source
+        rc, errs, _ = run_on(build_valid_map("capture.json", ref_prog="Photoshop"))
+        check_case("app-reference-mismatch", rc == 1 and any("app-reference-mismatch" in e for e in errs), f"errs={errs}")
+
+        rc, errs, _ = run_on(build_valid_map("capture.json", part_sources_override="docs: https://example.com/menus"))
+        check_case("unsupported-driven-source", rc == 1 and any("unsupported-driven-source" in e for e in errs), f"errs={errs}")
+
+        # 4. Panel-only command AI-0202 placed ONLY in Menus must fail mandatory Panels coverage
+        pfinder_in_menu = "\n".join(l for l in valid_txt.splitlines() if "`AI-0202`" not in l).replace("`AI-0960`", "`AI-0202`")
+        rc, errs, _ = run_on(pfinder_in_menu)
+        check_case("panel-menu-cmd-in-menus-fails", rc == 1 and any("wrong-inventory-part" in e and "AI-0202" in e for e in errs), f"errs={errs}")
+
+        # 5. Aliased physical shortcuts (Ctrl+Esc vs Ctrl+Escape) collide
+        alias_clash = valid_txt.replace("`Ctrl+N`", "`Ctrl+Esc`").replace("`Ctrl+S`", "`Ctrl+Escape`")
+        rc, errs, _ = run_on(alias_clash)
+        check_case("aliased-shortcut-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
+
+        # 6. Stale removed-in-9.9 & moved-in without former path
+        stale_rem = valid_txt.replace("| `omitted` | `n/a` | `driven` | `same` |", "| `omitted` | `n/a` | `driven` | `removed-in-9.9` |")
+        rc, errs, _ = run_on(stale_rem)
+        check_case("stale-removed-version-fails", rc == 1 and any("stale-baseline-note" in e for e in errs), f"errs={errs}")
+
+        moved_no_note = build_valid_map("capture.json", cap_ver="31.0", baseline_note="same-in-31.0").replace(
+            "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `moved-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_no_note)
+        check_case("moved-without-former-note-fails", rc == 1 and any("missing-reconciliation-note" in e for e in errs), f"errs={errs}")
+
+        # 7. Glossary Section 3 omitted term marked built, and paired replacement mismatch (Generative Fill -> AI Recolor)
+        omitted_built = valid_txt.replace(
+            "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` |",
+            "| `default` | 1 | 1 | `File > Creative Cloud` | `AI-0960` | `file.cc` | `Creative Cloud` |",
+        )
+        rc, errs, _ = run_on(omitted_built)
+        check_case("glossary-omitted-term-fails", rc == 1 and any("glossary-omitted-term" in e for e in errs), f"errs={errs}")
+
+        wrong_pair = valid_txt.replace(
+            "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |",
+            "| `Object > Generative Fill` | `AI-0962` | `object.ai_fill` | `AI Recolor` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:generative-fill` |",
+        )
+        rc, errs, _ = run_on(wrong_pair)
+        check_case("glossary-paired-replacement-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
+
+        # 8. Unreadable non-UTF-8 map reported individually while readable map still validates
+        for old in maps_dir.glob("*.md"):
+            if old.name != "glossary.md":
+                old.unlink()
+        (maps_dir / "aaa-bad.md").write_bytes(b"\xff\xfe\x80\x81")
+        (maps_dir / "stilus.md").write_text(valid_txt, encoding="utf-8")
+        rc, errs, sums = run_check(
+            maps_dir=maps_dir, inventory_dir=inv_dir, glossary_path=glossary_path,
+            backlog_path=backlog_path, todo_dir=todo_dir, repo_root=tmp,
+        )
         check_case(
-            "valid-map-clean",
-            rc == 0 and not errs and "inventory 13/13" in sums[0] and "Menus=6" in sums[0] and "Tools=3" in sums[0] and "Dialogs=2" in sums[0],
+            "unreadable-map-continues",
+            rc == 1 and any("unreadable-map" in e and "aaa-bad.md" in e for e in errs) and any("stilus.md" in s and "inventory 14/14" in s for s in sums),
             f"rc={rc} errs={errs} sums={sums}",
         )
 
-        # 3. Empty/unreadable inventory must fail (never silently pass 0/0)
+        # 9. Duplicate appearance & conflicting Our id dedicated failing fixtures
+        dup_app = valid_txt.replace(
+            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |",
+            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `null` | `same` | `built` | `driven` | `same` |  |",
+        )
+        rc, errs, _ = run_on(dup_app)
+        check_case("duplicate-appearance-fails", rc == 1 and any("duplicate-appearance" in e for e in errs), f"errs={errs}")
+
+        conflict_id = valid_txt.replace("| `file.save` | `Save` |", "| `file.new` | `Save` |")
+        rc, errs, _ = run_on(conflict_id)
+        check_case("conflicting-our-id-fails", rc == 1 and any("conflicting-our-id" in e for e in errs), f"errs={errs}")
+
+        # 10. Decisive location-specific override test (rc == 0 on valid map, AND preserved second common appearance still guards collisions!)
+        two_ctx_valid = valid_txt.replace(
+            "| `default` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `default` | `null` | 3 | `---` | `null` | `sep.file_own` | `---` | `null` | `own` | `built` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | `null` | 4 | `null` | `null` | `file.export_webp` | `Export WebP` | `null` | `own` | `planned: D01 T13 §3` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `default` | 3 | `null` | `File > Share for Review` | `AI-0963` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same` | `operator decision 2026-09-26` |",
+            "| `common` | 1 | 1 | `File > New` | `AI-0960` | `file.new` | `New` | `Ctrl+N` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `common` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `common` | 3 | 3 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `common` | `null` | 4 | `---` | `null` | `sep.file_own` | `---` | `null` | `own` | `built` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `common` | `null` | 5 | `null` | `null` | `file.export_webp` | `Export WebP` | `null` | `own` | `planned: D01 T13 §3` | `driven` | `same` | `analog:File > Save` |\n"
+            "| `common` | 4 | `null` | `File > Share for Review` | `AI-0963` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same` | `operator decision 2026-09-26` |\n"
+            "| `default` | 1 | 1 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Shift+S` | `same` | `built` | `driven` | `same` | `overrides:File > Save` |",
+        ).replace(
+            "| `common` | 3 | 3 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` |",
+            "| `common` | 3 | 3 | `Edit > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` |",
+        ).replace(
+            "| `common` | 3 | 3 | `Edit > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` |  |\n"
+            "| `common` | `null` | 4 | `---`",
+            "| `common` | `null` | 3 | `---`",
+        ).replace(
+            "| `common` | `null` | 5 | `null`",
+            "| `common` | `null` | 4 | `null`",
+        ).replace(
+            "### Object",
+            "### Edit\n\n| Context | Ref order | Order | Ref path | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |\n"
+            "| --- | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| `common` | 1 | 1 | `Edit > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` |  |\n\n### Object",
+        )
+        rc, errs, _ = run_on(two_ctx_valid)
+        check_case("location-specific-override-valid-rc0", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Proving the non-overridden second common appearance (Edit > Save, Ctrl+Alt+S) is preserved
+        two_ctx_preserved_clash = two_ctx_valid.replace("| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `null` |", "| `Object > Image Trace` | `AI-0962` | `object.vector_trace` | `Vector Trace` | `Ctrl+Alt+S` |")
+        rc, errs, _ = run_on(two_ctx_preserved_clash)
+        check_case("preserved-second-appearance-collides", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
+
+        # Ambiguous override (drop overrides:File > Save)
+        rc, errs, _ = run_on(two_ctx_valid.replace("`overrides:File > Save`", " "))
+        check_case("ambiguous-override", rc == 1 and any("ambiguous-override" in e for e in errs), f"errs={errs}")
+
+        # 11. Empty inventory, dir/escape capture, retired vs live backlog, non-literal null
         rc, errs, _ = run_on(valid_txt, inv_text="# Empty\n")
         check_case("empty-inventory-fails", rc == 1 and any("empty-inventory" in e for e in errs), f"errs={errs}")
 
-        # 4. Directory / escaping capture source must fail
         rc, errs, _ = run_on(build_valid_map("."))
         check_case("dir-capture-fails", rc == 1 and any("missing-source" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(build_valid_map("../outside.json"))
         check_case("escape-capture-fails", rc == 1 and any("bad-source" in e for e in errs), f"errs={errs}")
 
-        # 5. Retired backlog ID (B-001 in History prose) must fail; live B-047 passes
         rc, errs, _ = run_on(valid_txt.replace("`operator decision 2026-09-26`", "`B-001`"))
         check_case("retired-backlog-fails", rc == 1 and any("unknown-backlog-id" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("`operator decision 2026-09-26`", "`B-047`"))
         check_case("live-backlog-passes", rc == 0 and not errs, f"errs={errs}")
 
-        # 6. Non-literal null placeholder (--) must fail
         rc, errs, _ = run_on(valid_txt.replace("| `default` | `null` | 4 | `null` |", "| `default` | `--` | 4 | `null` |"))
         check_case("non-literal-null-fails", rc == 1 and any("invalid-null" in e for e in errs), f"errs={errs}")
 
-        # 7. Missing inventory rows across preference, panel-option, panel, dialog, tool
+        # 12. Missing inventory rows across preference, panel-option, panel, dialog, tool, and Dialog-in-Menus-only
         for inv_id in ("AI-0958", "AI-0107", "AI-0822", "AI-0957", "AI-0100"):
             mod = "\n".join(l for l in valid_txt.splitlines() if f"`{inv_id}`" not in l)
             rc, errs, _ = run_on(mod)
             check_case(f"missing-inv-{inv_id}", rc == 1 and any(inv_id in e and "missing-inventory-id" in e for e in errs), f"errs={errs}")
 
-        # 8. Dialog row placed ONLY in Menus (omitting Dialogs) must fail mandatory Dialogs coverage
         dlg_only_menu = "\n".join(l for l in valid_txt.splitlines() if "`AI-0957`" not in l).replace("`AI-0960`", "`AI-0957`")
         rc, errs, _ = run_on(dlg_only_menu)
         check_case("dialog-in-menus-only-fails", rc == 1 and any("wrong-inventory-part" in e and "AI-0957" in e for e in errs), f"errs={errs}")
 
-        # 9. Wrong part for panel-option & unknown inventory id
-        wrong_part = valid_txt.replace("| `AI-0107` |", "| `null` |").replace("`AI-0960`", "`AI-0107`")
-        rc, errs, _ = run_on(wrong_part)
-        check_case("wrong-inventory-part", rc == 1 and any("wrong-inventory-part" in e and "AI-0107" in e for e in errs), f"errs={errs}")
-
         rc, errs, _ = run_on(valid_txt.replace("`AI-0960`", "`AI-9999`"))
         check_case("unknown-inventory-id", rc == 1 and any("unknown-inventory-id" in e for e in errs), f"errs={errs}")
 
-        # 10. Glossary: partial replacement, wrong label, unrelated citation, trademark marked same, same-label mismatch
+        # 13. Glossary partial label, same-label mismatch, unrelated citation, trademark-marked-same
         rc, errs, _ = run_on(valid_txt.replace("| `Vector Trace` | `null` | `renamed`", "| `Vector` | `null` | `renamed`"))
         check_case("glossary-partial-label-fails", rc == 1 and any("glossary-label-mismatch" in e for e in errs), f"errs={errs}")
 
@@ -1501,30 +1740,22 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(valid_txt.replace("| `Vector Trace` | `null` | `renamed` | `planned: D01 T13 §3` | `driven` | `same` | `glossary:image-trace` |", "| `Image Trace` | `null` | `same` | `planned: D01 T13 §3` | `driven` | `same` |  |"))
         check_case("trademark-marked-same", rc == 1 and any("trademark-marked-same" in e for e in errs), f"errs={errs}")
 
-        # 11. Placement: swapped Order cells (keeping row order!), own displaced past unrelated row, own without separator, unresolved analog
-        swapped_ord = valid_txt.replace(
-            "| `default` | 1 | 1 | `File > New`",
-            "| `default` | 1 | 2 | `File > New`",
-        ).replace(
-            "| `default` | 2 | 2 | `File > Save`",
-            "| `default` | 2 | 1 | `File > Save`",
-        )
+        # 14. Placement: swapped Order cells, displaced own, missing separator, unresolved analog
+        swapped_ord = valid_txt.replace("| `default` | 1 | 1 | `File > New`", "| `default` | 1 | 2 | `File > New`").replace("| `default` | 2 | 2 | `File > Save`", "| `default` | 2 | 1 | `File > Save`")
         rc, errs, _ = run_on(swapped_ord)
         check_case("swapped-order-cells-fails", rc == 1 and any("ref-order-violation" in e for e in errs), f"errs={errs}")
 
-        displaced_own = valid_txt.replace("`analog:File > Save`", "`analog:File > New`")
-        rc, errs, _ = run_on(displaced_own)
+        rc, errs, _ = run_on(valid_txt.replace("`analog:File > Save`", "`analog:File > New`"))
         check_case("displaced-own-fails", rc == 1 and any("own-placement-displaced" in e for e in errs), f"errs={errs}")
 
         no_sep = "\n".join(l for l in valid_txt.splitlines() if "sep.file_own" not in l).replace("| `null` | 4 | `null` | `null` | `file.export_webp`", "| `null` | 3 | `null` | `null` | `file.export_webp`")
         rc, errs, _ = run_on(no_sep)
         check_case("missing-own-separator", rc == 1 and any("missing-own-separator" in e for e in errs), f"errs={errs}")
 
-        bad_analog = valid_txt.replace("`analog:File > Save`", "`analog:File > Missing`")
-        rc, errs, _ = run_on(bad_analog)
+        rc, errs, _ = run_on(valid_txt.replace("`analog:File > Save`", "`analog:File > Missing`"))
         check_case("unresolved-analog", rc == 1 and any("unresolved-analog" in e for e in errs), f"errs={errs}")
 
-        # 12. Version header & stale baseline note & silent rename
+        # 15. Version header, stale baseline note, silent rename, availability, planned, surface structure, shortcuts
         rc, errs, _ = run_on(build_valid_map("capture.json", cap_ver="unknown"))
         check_case("missing-captured-version", rc == 1 and any("missing-captured-version" in e for e in errs), f"errs={errs}")
 
@@ -1535,14 +1766,12 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(mismatch_map)
         check_case("unreconciled-version-change", rc == 1 and any("unreconciled-version-change" in e for e in errs), f"errs={errs}")
 
-        # 13. Cross-field Status x Availability & unresolved planned
         rc, errs, _ = run_on(valid_txt.replace("| `omitted` | `n/a`", "| `omitted` | `built`"))
         check_case("omitted-bad-avail", rc == 1 and any("invalid-availability" in e for e in errs), f"errs={errs}")
 
         rc, errs, _ = run_on(valid_txt.replace("`planned: D01 T13 §3`", "`planned: D99 T99 §9`"))
         check_case("unresolved-planned", rc == 1 and any("unresolved-planned" in e for e in errs), f"errs={errs}")
 
-        # 14. Surface structure: duplicate Tab order, two tool defaults, missing Options bar Tool id
         dup_tab = valid_txt.replace(
             "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |",
             "| `default` | `dlg.new_document` | `New Document` | `Dimensions` | 1 | 1 | 1 | `New Document Width` | `NumberBox` | `AI-0957` | `dlg.new.width` | `Width` | `1920 px` | `Alt+W` | `Cancel, Create` | `same` | `built` | `driven` | `same` |  |\n"
@@ -1551,32 +1780,24 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(dup_tab)
         check_case("duplicate-tab-order", rc == 1 and any("duplicate-tab-order" in e for e in errs), f"errs={errs}")
 
-        two_defs = valid_txt.replace("| `Ellipse tool` | `no` |", "| `Ellipse tool` | `yes` |")
-        rc, errs, _ = run_on(two_defs)
+        rc, errs, _ = run_on(valid_txt.replace("| `Ellipse tool` | `no` |", "| `Ellipse tool` | `yes` |"))
         check_case("duplicate-tool-default", rc == 1 and any("duplicate-tool-default" in e for e in errs), f"errs={errs}")
 
-        bad_opt_tool = valid_txt.replace("| `default` | `tool.select` | 1 | 1 | `X coordinate`", "| `default` | `tool.ghost` | 1 | 1 | `X coordinate`")
-        rc, errs, _ = run_on(bad_opt_tool)
+        rc, errs, _ = run_on(valid_txt.replace("| `default` | `tool.select` | 1 | 1 | `X coordinate`", "| `default` | `tool.ghost` | 1 | 1 | `X coordinate`"))
         check_case("unknown-tool-id", rc == 1 and any("unknown-tool-id" in e for e in errs), f"errs={errs}")
 
-        # 15. Keyboard scopes: non-letter/non-cycling tool collision, alt-profile colliding with inherited Part 7 Space, alt-profile targeting Terminology/wrong dialog
-        non_cycle_tools = valid_txt.replace("| `M` | `yes` |", "| `Ctrl+F7` | `no` |")
-        rc, errs, _ = run_on(non_cycle_tools)
+        rc, errs, _ = run_on(valid_txt.replace("| `M` | `yes` |", "| `Ctrl+F7` | `no` |"))
         check_case("non-cycling-tool-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
 
-        alt_space_clash = valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` |", "| `coreldraw` | `global` | 1 | 1 | `Space` |")
-        rc, errs, _ = run_on(alt_space_clash)
+        rc, errs, _ = run_on(valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` |", "| `coreldraw` | `global` | 1 | 1 | `Space` |"))
         check_case("alt-profile-inherits-part7-space", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
 
-        alt_term_target = valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `tool.rectangle` |", "| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `term.iso_grid` |")
-        rc, errs, _ = run_on(alt_term_target)
+        rc, errs, _ = run_on(valid_txt.replace("| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `tool.rectangle` |", "| `coreldraw` | `global` | 1 | 1 | `F6` | `AI-0099` | `term.iso_grid` |"))
         check_case("alt-profile-terminology-target-fails", rc == 1 and any("unknown-override-target" in e for e in errs), f"errs={errs}")
 
-        alt_wrong_dlg = valid_txt.replace("| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.prefs.ui` |", "| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.new.width` |")
-        rc, errs, _ = run_on(alt_wrong_dlg)
+        rc, errs, _ = run_on(valid_txt.replace("| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.prefs.ui` |", "| `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 | `Alt+W` | `AI-0958` | `dlg.new.width` |"))
         check_case("alt-profile-wrong-dialog-control-fails", rc == 1 and any("unknown-override-target" in e for e in errs), f"errs={errs}")
 
-        # Malformed shortcut, global collision, same-dialog collision, inherited common collision, ambiguous override
         rc, errs, _ = run_on(valid_txt.replace("`Ctrl+N`", "`Shift+Ctrl+N`"))
         check_case("malformed-shortcut", rc == 1 and any("malformed-shortcut" in e for e in errs), f"errs={errs}")
 
@@ -1591,29 +1812,6 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(same_dlg_sc)
         check_case("duplicate-dialog-shortcut", rc == 1 and any("duplicate-dialog-shortcut" in e for e in errs), f"errs={errs}")
 
-        inh_map = valid_txt.replace("| `default` | 2 | 2 | `File > Save`", "| `common` | 2 | 2 | `File > Save`").replace(
-            "| `default` | `Selection` | 1 | 1 | `Selection tool` | `yes` | `AI-0001` | `tool.select` | `Selection` | `V`",
-            "| `develop` | `Selection` | 1 | 1 | `Selection tool` | `yes` | `AI-0001` | `tool.select` | `Selection` | `Ctrl+S`",
-        )
-        rc, errs, _ = run_on(inh_map)
-        check_case("inherited-common-collision", rc == 1 and any("duplicate-shortcut" in e for e in errs), f"errs={errs}")
-
-        ambig_map = valid_txt.replace(
-            "| `default` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |",
-            "| `common` | 2 | 2 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+S` | `same` | `built` | `driven` | `same` |  |\n"
-            "| `common` | 4 | 5 | `File > Save Copy` | `AI-0961` | `file.save` | `Save` | `null` | `same` | `built` | `driven` | `same` |  |\n"
-            "| `develop` | 1 | 1 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` |  |",
-        )
-        rc, errs, _ = run_on(ambig_map)
-        check_case("ambiguous-override", rc == 1 and any("ambiguous-override" in e for e in errs), f"errs={errs}")
-
-        resolved_ov = ambig_map.replace(
-            "| `develop` | 1 | 1 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` |  |",
-            "| `develop` | 1 | 1 | `File > Save` | `AI-0961` | `file.save` | `Save` | `Ctrl+Alt+S` | `same` | `built` | `driven` | `same` | `overrides:File > Save` |",
-        )
-        rc, errs, _ = run_on(resolved_ov)
-        check_case("location-specific-override-ok", not any("ambiguous-override" in e or "unknown-override-location" in e for e in errs), f"errs={errs}")
-
         # 16. Required-map deletion guard on 5-column production Implementation Order table
         todo13_one = BASE_TODO13.replace("| 4 | §3 | Stilus map | §2 | [ ] |", "| 4 | §3 | Stilus map | §2 | [x] |")
         rc, errs, _ = run_on(None, todo13_text=todo13_one)
@@ -1623,7 +1821,10 @@ def run_self_test() -> int:
         rc, errs, _ = run_on(valid_txt, todo13_text=todo13_two)
         check_case("missing-one-of-two-required-maps", rc == 1 and any("missing-required-map" in e and "gesso.md" in e for e in errs), f"errs={errs}")
 
-        # 17. Production CLI round-trip: clean -> delete 1 dialog + 1 tool -> restore
+        # 17. Production CLI round-trip: clean -> delete 1 dialog + 1 tool (exact 2 diagnostics!) -> restore
+        for old in maps_dir.glob("*.md"):
+            if old.name != "glossary.md":
+                old.unlink()
         (maps_dir / "stilus.md").write_text(valid_txt, encoding="utf-8")
         todo13_path.write_text(BASE_TODO13, encoding="utf-8")
         cli_base = [
@@ -1636,23 +1837,34 @@ def run_self_test() -> int:
             "--repo-root", str(tmp),
         ]
         p_clean = subprocess.run(cli_base, capture_output=True, text=True, check=False)
-        check_case("cli-clean-roundtrip", p_clean.returncode == 0 and "inventory 13/13" in p_clean.stdout, p_clean.stdout + p_clean.stderr)
+        check_case("cli-clean-roundtrip", p_clean.returncode == 0 and p_clean.stdout.strip() == expected_sum, p_clean.stdout + p_clean.stderr)
 
-        dropped_two = "\n".join(
+        # Delete dialog AI-0957 (and its alt-profile ref) + tool AI-0100, keeping remaining Shortcut orders contiguous
+        dropped_lines = [
             l for l in valid_txt.splitlines()
             if "`AI-0957`" not in l and "`AI-0100`" not in l
+        ]
+        dropped_two = "\n".join(dropped_lines).replace(
+            "| `default` | `coreldraw` | `dialog:dlg.prefs_general` | 3 | 3 |",
+            "| `default` | `coreldraw` | `dialog:dlg.prefs_general` | 2 | 2 |",
         )
         (maps_dir / "stilus.md").write_text(dropped_two, encoding="utf-8")
         p_fail = subprocess.run(cli_base, capture_output=True, text=True, check=False)
+        fail_lines = [ln for ln in p_fail.stdout.splitlines() if ln.strip()]
+        diag_lines = [ln for ln in fail_lines if not ln.startswith("layout-map: ")]
         check_case(
-            "cli-deleted-two-rows-fails",
-            p_fail.returncode == 1 and "AI-0957" in p_fail.stdout and "AI-0100" in p_fail.stdout and "inventory 11/13" in p_fail.stdout,
-            p_fail.stdout + p_fail.stderr,
+            "cli-deleted-two-rows-exact-2-diags",
+            p_fail.returncode == 1
+            and len(diag_lines) == 2
+            and any("AI-0957" in d and "missing-inventory-id" in d for d in diag_lines)
+            and any("AI-0100" in d and "missing-inventory-id" in d for d in diag_lines)
+            and any("inventory 12/14" in ln for ln in fail_lines),
+            f"rc={p_fail.returncode} lines={fail_lines}",
         )
 
         (maps_dir / "stilus.md").write_text(valid_txt, encoding="utf-8")
         p_restored = subprocess.run(cli_base, capture_output=True, text=True, check=False)
-        check_case("cli-restored-passes", p_restored.returncode == 0 and "inventory 13/13" in p_restored.stdout, p_restored.stdout + p_restored.stderr)
+        check_case("cli-restored-passes", p_restored.returncode == 0 and p_restored.stdout.strip() == expected_sum, p_restored.stdout + p_restored.stderr)
 
     print(f"layout-map --self-test: {passed} passed, {failed} failed")
     return 0 if failed == 0 else 1

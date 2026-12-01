@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,40 +47,92 @@ class LayoutMapIntegrationTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^python scripts/layout-map\.py(?:\s+#.*)?$")
 
     def test_real_todo13_implementation_order_table_parses_stamped_maps(self) -> None:
-        # Prove required_maps_from_todo13 reads the ACTUAL production TODO-13 table format
+        # Works both before and after §3/§4/§5 are stamped in the live TODO-13 file.
         real_text = REAL_TODO13.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             todo_dir = tmp / "todo"
             (todo_dir / "01-core").mkdir(parents=True)
             t13 = todo_dir / "01-core" / "TODO-13-isotone-layout-maps.md"
-            t13.write_text(real_text, encoding="utf-8")
+
+            # Normalize §3, §4, §5 to [ ] so test stays green after maps ship
+            all_open = re.sub(
+                r"(\|\s*\d+\s*\|\s*§[345]\s*\|[^|]+\|[^|]+\|\s*)\[[xX ]\](\s*\|)",
+                r"\1[ ]\2",
+                real_text,
+            )
+            t13.write_text(all_open, encoding="utf-8")
             self.assertEqual(layout_map.required_maps_from_todo13(todo_dir), set())
 
             stamped_stilus = re.sub(
-                r"(\|\s*4\s*\|\s*§3\s*\|[^|]+\|[^|]+\|\s*)\[ \](\s*\|)",
+                r"(\|\s*\d+\s*\|\s*§3\s*\|[^|]+\|[^|]+\|\s*)\[ \](\s*\|)",
                 r"\1[x]\2",
-                real_text,
+                all_open,
                 count=1,
             )
-            self.assertNotEqual(stamped_stilus, real_text)
+            self.assertNotEqual(stamped_stilus, all_open)
             t13.write_text(stamped_stilus, encoding="utf-8")
             self.assertEqual(layout_map.required_maps_from_todo13(todo_dir), {"stilus.md"})
 
-    def test_failing_checker_propagates_nonzero_exit_code(self) -> None:
+            stamped_two = re.sub(
+                r"(\|\s*\d+\s*\|\s*§4\s*\|[^|]+\|[^|]+\|\s*)\[ \](\s*\|)",
+                r"\1[x]\2",
+                stamped_stilus,
+                count=1,
+            )
+            t13.write_text(stamped_two, encoding="utf-8")
+            self.assertEqual(layout_map.required_maps_from_todo13(todo_dir), {"stilus.md", "gesso.md"})
+
+    def test_enclosing_check_all_wrapper_propagates_layout_map_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             maps_dir = tmp / "maps"
             maps_dir.mkdir()
             (maps_dir / "broken.md").write_text("# Broken Map\n", encoding="utf-8")
+
+            # Direct CLI exit 1
             proc = subprocess.run(
                 [sys.executable, str(SCRIPT), "--maps-dir", str(maps_dir), "--repo-root", str(tmp)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(proc.returncode, 1, f"expected exit 1 on broken map, got {proc.returncode}: {proc.stdout}")
+            self.assertEqual(proc.returncode, 1)
             self.assertIn("missing-part", proc.stdout)
+
+            # Enclosing PowerShell Invoke-PythonGate wrapper from check-all.ps1 propagates exit 1 -> FAIL
+            pwsh = shutil.which("pwsh")
+            if pwsh is not None:
+                ps_cmd = (
+                    "$ErrorActionPreference = 'Stop'; "
+                    f"$RepoRoot = '{ROOT.as_posix()}'; "
+                    "$results = [System.Collections.Generic.List[object]]::new(); "
+                    "function Write-Step([string]$m) {}; "
+                    "function Invoke-Gate([string]$Name, [scriptblock]$Body) { "
+                    "  $status = 'PASS'; "
+                    "  try { $global:LASTEXITCODE = 0; & $Body; if ($LASTEXITCODE -ne 0) { $status = \"FAIL (exit $LASTEXITCODE)\" } } "
+                    "  catch { $status = \"FAIL ($($_.Exception.Message))\" } "
+                    "  $results.Add([pscustomobject]@{ Gate = $Name; Status = $status }) "
+                    "}; "
+                    f"$script:Python = '{sys.executable.replace(chr(92), '/')}'; "
+                    "function Invoke-PythonGate([string]$Name, [string]$Script, [string[]]$Arguments) { "
+                    "  $path = Join-Path $RepoRoot \"scripts/$Script\"; "
+                    "  $py = $script:Python; "
+                    "  Invoke-Gate $Name ({ & $py $path @Arguments }.GetNewClosure()) "
+                    "}; "
+                    f"Invoke-PythonGate 'layout-map' 'layout-map.py' @('--maps-dir', '{maps_dir.as_posix()}', '--repo-root', '{tmp.as_posix()}'); "
+                    "$results[0].Status; "
+                    "if ($results[0].Status -ne 'PASS') { exit 1 }"
+                )
+                wproc = subprocess.run(
+                    [pwsh, "-NoProfile", "-Command", ps_cmd],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                self.assertEqual(wproc.returncode, 1, f"wrapper did not propagate failure: {wproc.stdout} {wproc.stderr}")
+                self.assertIn("FAIL (exit 1)", wproc.stdout)
 
 
 if __name__ == "__main__":
