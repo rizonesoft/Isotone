@@ -36,6 +36,7 @@ import argparse
 import base64
 import html
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -49,7 +50,8 @@ OUT = DESIGN / "index.html"
 APPS = ["stilus", "gesso", "albumen"]
 GROUP_ORDER = ["Foundations", "Actions", "Inputs", "Navigation", "Data", "Shell", "Feedback", "Canvas"]
 PROSE_SECTIONS = [("shell-layout.md", "shell"), ("app-icons.md", "icons")]
-REPO_BLOB = "https://github.com/rizonesoft/Isotone/blob/main/docs/design/"
+REPO_BLOB_ROOT = "https://github.com/rizonesoft/Isotone/blob/main/"
+REPO_BLOB = REPO_BLOB_ROOT + "docs/design/"
 
 
 # ---------------------------------------------------------------- helpers
@@ -134,7 +136,20 @@ def build_tokens_css(tj: dict) -> str:
 COLOR_NAMES: set[str] = set()
 
 
-def inline(text: str) -> str:
+def resolve_repo_href(href: str, base_dir: str = "docs/design") -> str:
+    if re.match(r"^(https?:|mailto:|#)", href):
+        return href
+    path_part, sep, frag = href.partition("#")
+    trailing_slash = path_part.endswith("/")
+    norm = posixpath.normpath(posixpath.join(base_dir, path_part))
+    if norm == ".":
+        norm = ""
+    elif trailing_slash and not norm.endswith("/"):
+        norm += "/"
+    return REPO_BLOB_ROOT + norm + (sep + frag if sep else "")
+
+
+def inline(text: str, base_dir: str = "docs/design") -> str:
     codes: list[str] = []
 
     def keep_code(m):
@@ -148,8 +163,7 @@ def inline(text: str) -> str:
 
     def link(m):
         label, href = m.group(1), html.unescape(m.group(2))
-        if not re.match(r"^(https?:|mailto:|#)", href):
-            href = REPO_BLOB + href
+        href = resolve_repo_href(href, base_dir)
         return f'<a href="{esc(href)}">{label}</a>'
 
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, text)
@@ -177,7 +191,7 @@ def split_row(line: str) -> list[str]:
     return cells
 
 
-def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0) -> str:
+def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0, base_dir: str = "docs/design") -> str:
     """A small Markdown converter for the constructs docs/design uses.
 
     Headings, paragraphs, bullet and numbered lists (one line per item),
@@ -214,7 +228,7 @@ def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0) ->
             used.add(hid)
             if heads is not None:
                 heads.append((len(m.group(1)), hid, text))
-            out.append(f'<h{level} id="{hid}">{inline(text)}</h{level}>')
+            out.append(f'<h{level} id="{hid}">{inline(text, base_dir)}</h{level}>')
             i += 1
             continue
         if line.lstrip().startswith("|") and i + 1 < n and re.match(r"^\s*\|?\s*:?-{3,}", lines[i + 1]):
@@ -225,10 +239,10 @@ def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0) ->
                 rows.append(split_row(lines[j]))
                 j += 1
             t = ['<div class="s-table" tabindex="0"><table><thead><tr>']
-            t += [f"<th>{inline(c)}</th>" for c in head]
+            t += [f"<th>{inline(c, base_dir)}</th>" for c in head]
             t.append("</tr></thead><tbody>")
             for r in rows:
-                t.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in r) + "</tr>")
+                t.append("<tr>" + "".join(f"<td>{inline(c, base_dir)}</td>" for c in r) + "</tr>")
             t.append("</tbody></table></div>")
             out.append("".join(t))
             i = j
@@ -238,21 +252,21 @@ def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0) ->
             while i < n and re.match(r"^\s*[-*]\s+", lines[i]):
                 items.append(re.sub(r"^\s*[-*]\s+", "", lines[i]))
                 i += 1
-            out.append("<ul>" + "".join(f"<li>{inline(x)}</li>" for x in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{inline(x, base_dir)}</li>" for x in items) + "</ul>")
             continue
         if re.match(r"^\s*\d+\.\s+", line):
             items = []
             while i < n and re.match(r"^\s*\d+\.\s+", lines[i]):
                 items.append(re.sub(r"^\s*\d+\.\s+", "", lines[i]))
                 i += 1
-            out.append("<ol>" + "".join(f"<li>{inline(x)}</li>" for x in items) + "</ol>")
+            out.append("<ol>" + "".join(f"<li>{inline(x, base_dir)}</li>" for x in items) + "</ol>")
             continue
         if line.startswith(">"):
             buf = []
             while i < n and lines[i].startswith(">"):
                 buf.append(re.sub(r"^>\s?", "", lines[i]))
                 i += 1
-            out.append("<blockquote>" + markdown("\n".join(buf), prefix + "-q", None, shift) + "</blockquote>")
+            out.append("<blockquote>" + markdown("\n".join(buf), prefix + "-q", None, shift, base_dir) + "</blockquote>")
             continue
         buf = []
         while i < n and lines[i].strip() and not re.match(r"^(#{1,6}\s|```|\s*[-*]\s+|\s*\d+\.\s+|>|\s*\|)", lines[i]):
@@ -261,7 +275,7 @@ def markdown(md: str, prefix: str, heads: list | None = None, shift: int = 0) ->
         if not buf:
             buf.append(lines[i].strip())
             i += 1
-        out.append("<p>" + inline(" ".join(buf)) + "</p>")
+        out.append("<p>" + inline(" ".join(buf), base_dir) + "</p>")
     return "\n".join(out)
 
 
@@ -828,7 +842,7 @@ def build() -> str:
         for c in groups[g]:
             cid = "c-" + c["id"]
             note = '<p class="s-note">Shows all three Highlight options side by side, so the Highlight switch leaves it as is.</p>' if c["lockhl"] else ""
-            readme = markdown(c["md"], cid, None, shift=2) if c["md"].strip() else ""
+            readme = markdown(c["md"], cid, None, shift=2, base_dir=f"docs/design/components/{c['id']}") if c["md"].strip() else ""
             guide = f'<div class="s-card-b s-prose">{readme}</div>' if readme else ""
             comp_html.append(f'<article class="s-card" id="{cid}" aria-labelledby="{cid}-h"><header class="s-card-h"><h4 id="{cid}-h">{esc(c["title"])}</h4>'
                              f'<p>{esc(c["subtitle"])}</p>{note}</header>{stage(c)}{guide}</article>')

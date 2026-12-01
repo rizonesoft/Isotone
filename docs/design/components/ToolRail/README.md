@@ -1,6 +1,6 @@
 # Tool rail
 
-The single-column tool palette on the left of every document window, with flyout groups and the foreground and background color chips at the bottom.
+The single-column tool palette on the left of every document window, with flyout groups and the foreground and background color chips at the bottom. Tool groups, default tools, order, shortcuts, and Shift-cycle membership are owned by each app's layout map in [`docs/design/layout-maps/`](../../layout-maps/README.md).
 
 ## Anatomy
 

@@ -46,9 +46,11 @@ Minimum window size 1024 x 640; default 1400 x 900 (Bezier's), restored per app 
 
 ## Per app
 
+The per-app summaries below show the shared shell anatomy; exact menu bars, item orders, tool groups, options-bar control orders, default panel placements, dialogs, and terminology are owned authoritatively by each app's layout map in [`docs/design/layout-maps/`](layout-maps/README.md).
+
 ### Stilus (vector)
 
-- Menus: File, Edit, Object, Path, Type, Select, View, Window, Help.
+- Menus: Illustrator's top-level menus (File, Edit, Object, Type, Select, Effect, View, Window, Help) as recorded in `layout-maps/stilus.md`.
 - Tool rail: Selection, Direct Selection, Pen (group: Pen, Add Anchor, Delete Anchor, Convert), Type, Rectangle (group: shapes), Line, Pencil, Eyedropper, Artboard, Hand, Zoom; fill and stroke chips replace foreground/background.
 - Options bar: with nothing selected, the document W/H and units; with a selection, X, Y, W, H, rotation, and the object's fill and stroke (Bezier's context toolbar).
 - Dock: Properties (Appearance, Transform), Layers (object tree), Artboards, Swatches, History.

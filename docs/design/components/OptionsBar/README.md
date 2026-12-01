@@ -15,7 +15,7 @@ The context toolbar under the title bar that shows the active tool's settings (P
 
 ## Rules
 
-- Content changes with the tool; order: preset, size and shape, blending (Mode, Opacity, Flow), then toggles. Keep Photoshop's order so muscle memory transfers.
+- Content changes with the tool; per-tool control contents, left-to-right order, labels, and defaults are owned by each app's layout map in [`docs/design/layout-maps/`](../../layout-maps/README.md) (Photoshop's order for Gesso, Illustrator's Control/Properties order for Stilus, Lightroom Classic's toolbar/strip order for Albumen).
 - In Stilus with a selection the bar shows the selection's X, Y, W and H (Bezier's document W/H when nothing is selected).
 - Controls that do not apply are disabled with a reason tooltip, never hidden, so the bar does not jump.
 - The hint bar is one line naming the tool and its modifier keys; View > Show Hints hides it.

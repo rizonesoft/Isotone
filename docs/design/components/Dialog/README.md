@@ -1,6 +1,6 @@
 # Dialog
 
-A modal window for a focused task (Image Size, Export, Preferences, confirmations). Enter does what the primary button says; Escape does what Cancel says.
+A modal window for a focused task (Image Size, Export, Preferences, confirmations). Enter does what the primary button says; Escape does what Cancel says. Dialog control grouping, order, labels, defaults, and button order are owned by each app's layout map in [`docs/design/layout-maps/`](../../layout-maps/README.md).
 
 ## Anatomy
 

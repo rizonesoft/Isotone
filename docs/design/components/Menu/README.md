@@ -1,6 +1,6 @@
 # Menu bar and menus
 
-Drop-down menus from the menu bar inside the title bar. Highlighted items use the Highlight color (`state`), so the menu reads like Photoshop's.
+Drop-down menus from the menu bar inside the title bar. Highlighted items use the Highlight color (`state`), so the menu reads like Photoshop's. Menu contents, item order, separators, labels, and shortcuts are owned by each app's layout map in [`docs/design/layout-maps/`](../../layout-maps/README.md).
 
 ## Anatomy
 
@@ -29,7 +29,7 @@ Drop-down menus from the menu bar inside the title bar. Highlighted items use th
 - Down and Up move the highlight and wrap; Home and End jump; letters jump by access key, then by first letter.
 - Right opens a submenu, Left closes it (or moves to the previous menu title from a top-level menu).
 - Enter or Space runs the item; Escape closes one level; Alt closes all.
-- Shortcut text uses Windows naming: Ctrl, Shift, Alt, then the key (`Shift+Ctrl+Z` in Photoshop order is acceptable across the suite as long as one order is used everywhere; Isotone uses Shift+Ctrl+key).
+- Shortcut text uses Windows standard modifier order: `Ctrl`, `Shift`, `Alt`, then the key joined by `+` (for example `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Alt+I`), matching [`docs/design/layout-maps/README.md`](../../layout-maps/README.md).
 
 ## Native
 
