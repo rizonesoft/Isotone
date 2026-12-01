@@ -644,18 +644,15 @@ def extract_baseline_panel_names(
             # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
             chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
             chosen_norm = re.sub(r"\s+", " ", chosen).strip().lower()
-            # Never strip a trailing UI word ('bar', 'options', 'menu', etc.) from a declared panel name
-            if chosen_norm in declared:
-                is_explicit = True
-            elif not had_panel_word:
+            # Never strip a trailing UI word ('bar', 'options', 'menu', etc.) from a declared panel name;
+            # keep is_explicit unchanged so a global panel name never overrides an enclosing section parent_panel.
+            if chosen_norm not in declared and not had_panel_word:
                 chosen = re.sub(
                     r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
                     "",
                     chosen,
                     flags=re.IGNORECASE,
                 ).strip()
-                if re.sub(r"\s+", " ", chosen).strip().lower() in declared:
-                    is_explicit = True
             # Split compound panel lists on '/' and ','; split on 'and'/'or' ONLY when plural 'panels' was used
             # so singular proper panel names like '3D and Materials' stay intact.
             split_pat = r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+" if has_plural_panels else r"\s*/\s*|\s*,\s*"
@@ -665,7 +662,7 @@ def extract_baseline_panel_names(
                 if not p:
                     continue
                 if p in declared:
-                    explicit_out.add(p)
+                    target_set.add(p)
                     continue
                 if is_explicit:
                     if p in GENERIC_PANEL_WORDS:
@@ -2376,12 +2373,14 @@ def run_self_test() -> int:
             + "| ID | Feature | Kind | Where |\n"
             + "| --- | --- | --- | --- |\n"
             + "| `PS-A-0549` | Select and Mask workspace | panel | Select > Select and Mask |\n"
+            + "| `PS-A-0556` | View Mode Onion Skin (O) | panel-option | Properties |\n"
             + "| `PS-A-0581` | Decontaminate Colors | panel-option | Output Settings |\n\n"
             + "## Workspace, UI and Window menu\n\n"
             + "| ID | Feature | Kind | Where |\n"
             + "| --- | --- | --- | --- |\n"
             + "| `PS-B-1331` | Contextual Task Bar | panel | Window > Contextual Task Bar |\n"
             + "| `PS-B-1333` | Prompt field | panel-option | Contextual Task Bar |\n"
+            + "| `PS-B-1357` | Properties panel | panel | Window > Properties |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2417,9 +2416,12 @@ def run_self_test() -> int:
             "Organize Results",
             "Organize Results > Auto Stack button",
             "Select and Mask workspace",
+            "Select and Mask workspace > View Mode Onion Skin",
             "Select and Mask workspace > Decontaminate Colors",
             "Output Settings",
             "Output Settings > Decontaminate Colors",
+            "Properties",
+            "Properties > View Mode Onion Skin",
             "Contextual Task Bar",
             "Contextual Task Bar > Prompt field",
             "Contextual Task",
@@ -2462,14 +2464,28 @@ def run_self_test() -> int:
             "| `default` | `Assisted Culling` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0282` | `panel.assisted_culling.subject_focus` | `Subject Focus` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Assisted Culling` | `right` | 1 | 14 | 3 | 3 | `no` | `panel-menu` | `LR-0291` | `panel.assisted_culling.auto_stack` | `Auto Stack button` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 1 | 1 | `no` | `panel` | `PS-A-0549` | `panel.select_and_mask` | `Select and Mask workspace` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0556` | `panel.select_and_mask.onion_skin` | `View Mode Onion Skin (O)` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 3 | 3 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `PS-B-1331` | `panel.contextual_task_bar` | `Contextual Task Bar` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Properties` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `PS-B-1357` | `panel.properties` | `Properties` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 18 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving PS-A-0556 (Select and Mask workspace's local Properties) to the global Properties panel must FAIL!
+        moved_sm_to_props = unchanged_sub_v31.replace(
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0556` | `panel.select_and_mask.onion_skin` | `View Mode Onion Skin (O)` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Properties` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `PS-A-0556` | `panel.select_and_mask.onion_skin` | `View Mode Onion Skin (O)` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_sm_to_props, inv_text=subpath_inv)
+        check_case(
+            "cross-version-workspace-properties-move-to-global-properties-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "PS-A-0556" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Placing PS-B-1333 under truncated 'Contextual Task' instead of declared 'Contextual Task Bar' must FAIL!
         moved_ctb_truncated = unchanged_sub_v31.replace(
@@ -2499,9 +2515,9 @@ def run_self_test() -> int:
 
         # Placing PS-A-0581 (local 'Output Settings' group inside Select and Mask workspace) under 'Output Settings' must FAIL!
         moved_output_as_panel = unchanged_sub_v31.replace(
-            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
-            "| `default` | `Output Settings` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `null` | `panel.output_settings` | `Output Settings` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Output Settings` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 3 | 3 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Output Settings` | `right` | 1 | 19 | 1 | 1 | `no` | `panel` | `null` | `panel.output_settings` | `Output Settings` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Output Settings` | `right` | 1 | 19 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(moved_output_as_panel, inv_text=subpath_inv)
         check_case(
