@@ -16,8 +16,26 @@ SOURCES = {
 
 
 def extract_bullet(markdown_text: str, prefix_pattern: str) -> list[str]:
+    """Extract each matching Markdown bullet together with any continuation lines."""
     rx = re.compile(prefix_pattern, re.IGNORECASE)
-    return [line.strip() for line in markdown_text.splitlines() if rx.match(line.strip())]
+    lines = markdown_text.splitlines()
+    found: list[str] = []
+    i = 0
+    while i < len(lines):
+        if rx.match(lines[i].strip()):
+            block = [lines[i].strip()]
+            i += 1
+            while i < len(lines):
+                nxt = lines[i]
+                nxt_s = nxt.strip()
+                if not nxt_s or nxt_s.startswith("#") or re.match(r"^(?:[-*]|\d+\.)\s+", nxt_s):
+                    break
+                block.append(nxt_s)
+                i += 1
+            found.append(" ".join(block))
+        else:
+            i += 1
+    return found
 
 
 def parse_markdown_tables(section_text: str) -> list[list[dict[str, str]]]:
