@@ -641,8 +641,9 @@ def extract_baseline_panel_names(
             had_panel_word = bool(re.search(r"\bpanels?\b", chosen, flags=re.IGNORECASE))
             has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
             chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
-            # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
-            chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
+            # Strip everything from 'panel'/'panels' onward, including leading generic 'Panel menu' / 'Panel Options'
+            chosen = re.sub(r"(?:^|\s+)panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
+            chosen = re.sub(r"\s+(?:and|or)$", "", chosen, flags=re.IGNORECASE).strip()
             chosen_norm = re.sub(r"\s+", " ", chosen).strip().lower()
             # Never strip a trailing UI word ('bar', 'options', 'menu', etc.) from a declared panel name;
             # keep is_explicit unchanged so a global panel name never overrides an enclosing section parent_panel.
@@ -2380,7 +2381,12 @@ def run_self_test() -> int:
             + "| --- | --- | --- | --- |\n"
             + "| `PS-B-1331` | Contextual Task Bar | panel | Window > Contextual Task Bar |\n"
             + "| `PS-B-1333` | Prompt field | panel-option | Contextual Task Bar |\n"
-            + "| `PS-B-1357` | Properties panel | panel | Window > Properties |\n"
+            + "| `PS-B-1357` | Properties panel | panel | Window > Properties |\n\n"
+            + "## Character and Paragraph Styles\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `PS-A-1590` | Paragraph Styles panel | panel | Window > Paragraph Styles |\n"
+            + "| `PS-A-1594` | Load Styles / Save Default Type Styles | command | Panel menu |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2422,6 +2428,9 @@ def run_self_test() -> int:
             "Output Settings > Decontaminate Colors",
             "Properties",
             "Properties > View Mode Onion Skin",
+            "Properties > Load Styles / Save Default Type Styles",
+            "Paragraph Styles",
+            "Paragraph Styles > Load Styles / Save Default Type Styles",
             "Contextual Task Bar",
             "Contextual Task Bar > Prompt field",
             "Contextual Task",
@@ -2469,11 +2478,25 @@ def run_self_test() -> int:
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `PS-B-1331` | `panel.contextual_task_bar` | `Contextual Task Bar` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Contextual Task Bar` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `PS-B-1333` | `panel.contextual_task_bar.prompt` | `Prompt field` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Properties` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `PS-B-1357` | `panel.properties` | `Properties` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 18 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 1 | 1 | `no` | `panel` | `PS-A-1590` | `panel.paragraph_styles` | `Paragraph Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 19 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 19 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving PS-A-1594 (generic 'Panel menu' under Paragraph Styles) to Properties must FAIL!
+        moved_panel_menu_to_props = unchanged_sub_v31.replace(
+            "| `default` | `Paragraph Styles` | `right` | 1 | 18 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Properties` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `PS-A-1594` | `panel.paragraph_styles.load_styles` | `Load Styles / Save Default Type Styles` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_panel_menu_to_props, inv_text=subpath_inv)
+        check_case(
+            "cross-version-generic-panel-menu-move-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "PS-A-1594" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Moving PS-A-0556 (Select and Mask workspace's local Properties) to the global Properties panel must FAIL!
         moved_sm_to_props = unchanged_sub_v31.replace(
