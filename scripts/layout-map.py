@@ -510,9 +510,9 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
         kind_l = kind.lower()
         if kind_l == "panel":
             p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", feature).strip()
-            pm = re.match(r"^(.+?)\s+panel$", p_clean, flags=re.IGNORECASE)
-            if pm:
-                recent_panel_ctx = re.sub(r"\s+", " ", pm.group(1)).strip().lower()
+            p_clean = re.sub(r"\s+panel$", "", p_clean, flags=re.IGNORECASE).strip()
+            if p_clean:
+                recent_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
             else:
                 recent_panel_ctx = ""
         expected = infer_expected_parts(kind, where)
@@ -2307,7 +2307,12 @@ def run_self_test() -> int:
             + "| --- | --- | --- | --- |\n"
             + "| `LR-0485` | Catalog panel | panel | Library left |\n"
             + "| `LR-0493` | Folders panel | panel | Library left |\n"
-            + "| `LR-0494` | Volume information display | panel-option | Volume header |\n"
+            + "| `LR-0494` | Volume information display | panel-option | Volume header |\n\n"
+            + "## Assisted Culling\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `LR-0279` | Assisted Culling | panel | Library |\n"
+            + "| `LR-0282` | Subject Focus | panel-option | Select section |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2324,6 +2329,7 @@ def run_self_test() -> int:
             "Metadata > panel view EXIF",
             "Metadata > Field Filename",
             "Metadata > Field Title",
+            "Metadata > Subject Focus",
             "Basic",
             "Basic > Field Title",
             "Type",
@@ -2336,6 +2342,8 @@ def run_self_test() -> int:
             "Catalog > Volume information display",
             "Folders",
             "Folders > Volume information display",
+            "Assisted Culling",
+            "Assisted Culling > Subject Focus",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2370,11 +2378,25 @@ def run_self_test() -> int:
             "| `default` | `Catalog` | `right` | 1 | 12 | 1 | 1 | `no` | `panel` | `LR-0485` | `panel.catalog` | `Catalog` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Folders` | `right` | 1 | 13 | 1 | 1 | `no` | `panel` | `LR-0493` | `panel.folders` | `Folders` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Folders` | `right` | 1 | 13 | 2 | 2 | `no` | `panel-menu` | `LR-0494` | `panel.folders.volume_info` | `Volume information display` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 14 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Assisted Culling` | `right` | 1 | 14 | 1 | 1 | `no` | `panel` | `LR-0279` | `panel.assisted_culling` | `Assisted Culling` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Assisted Culling` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0282` | `panel.assisted_culling.subject_focus` | `Subject Focus` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 15 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving LR-0282 (Assisted Culling's Select section) to Metadata under same-in-31.0 must FAIL!
+        moved_cull_to_meta = unchanged_sub_v31.replace(
+            "| `default` | `Assisted Culling` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0282` | `panel.assisted_culling.subject_focus` | `Subject Focus` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Metadata` | `right` | 1 | 8 | 5 | 5 | `no` | `panel-menu` | `LR-0282` | `panel.assisted_culling.subject_focus` | `Subject Focus` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_cull_to_meta, inv_text=subpath_inv)
+        check_case(
+            "cross-version-assisted-culling-move-to-metadata-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "LR-0282" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Moving LR-0494 (Folders panel's Volume header) to Catalog under same-in-31.0 must FAIL!
         moved_vol_to_catalog = unchanged_sub_v31.replace(
