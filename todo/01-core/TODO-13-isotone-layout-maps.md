@@ -64,6 +64,8 @@ track: C13
 
 ## 1. The Layout-Map Format, Glossary, and Binding Rule
 
+> **Started:** 2026-12-01T09:07:30Z
+
 Design first: before any app's menus, tools, panels, or dialogs are built, `docs/design/` defines the layout-map format, the shared terminology glossary, the Isotone-feature placement rule, and the binding design-contract clause. This is non-feature design infrastructure (no competitor-facing product feature of its own), so it carries no `**Exceed:**` paragraph.
 
 **Fidelity:** no surface of its own (design-system specification and contract rule).
