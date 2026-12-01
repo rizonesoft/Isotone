@@ -479,15 +479,20 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
     rows: dict[str, InventoryRow] = {}
     if not path.exists():
         return rows
+    current_heading_norm = ""
     current_panel_ctx = ""
+    current_panel_from_match = False
     recent_panel_ctx = ""
     for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("##"):
+            current_heading_norm = ""
             current_panel_ctx = ""
+            current_panel_from_match = False
             recent_panel_ctx = ""
             h_txt = re.sub(r"^#+\s*", "", s).strip()
             h_txt = re.sub(r"^(?:[A-Z]\d{2}\s+|\d+(?:\.\d+)*\.?\s*)", "", h_txt).strip()
+            current_heading_norm = re.sub(r"\s+", " ", h_txt).strip().lower()
             # Only single-panel headings (singular 'panel' once, no comma-separated multi-panel list) own the whole section
             if (
                 "," not in h_txt
@@ -515,6 +520,23 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
                 recent_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
             else:
                 recent_panel_ctx = ""
+            # A Kind=='panel' row whose name matches its section heading establishes the owning panel
+            # for local subgroups/tabs in that section until another distinct panel is declared.
+            if (
+                recent_panel_ctx
+                and not current_panel_ctx
+                and current_heading_norm
+                and (
+                    current_heading_norm == recent_panel_ctx
+                    or current_heading_norm.endswith(f": {recent_panel_ctx}")
+                    or recent_panel_ctx.startswith(f"{current_heading_norm} ")
+                )
+            ):
+                current_panel_ctx = recent_panel_ctx
+                current_panel_from_match = True
+            elif current_panel_from_match and recent_panel_ctx != current_panel_ctx:
+                current_panel_ctx = ""
+                current_panel_from_match = False
         expected = infer_expected_parts(kind, where)
         if kind_l in SURFACE_KINDS or expected:
             if not expected:
@@ -601,17 +623,19 @@ def extract_baseline_panel_names(
                     chosen = crumbs[0]
                     if len(crumbs) >= 2 and chosen.lower() not in NON_PANEL_LOCATION_WORDS:
                         is_explicit = True
+            had_panel_word = bool(re.search(r"\bpanels?\b", chosen, flags=re.IGNORECASE))
             has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
             chosen = re.sub(r"\s*\([^)]*\)\s*$", "", chosen).strip()
             # Strip everything from 'panel'/'panels' onward (e.g. 'Gradient panel dropdown', 'Paragraph/Character panels')
             chosen = re.sub(r"\s+panels?\b.*$", "", chosen, flags=re.IGNORECASE).strip()
-            # Strip trailing UI qualifiers when 'panel' was absent (e.g. 'Window > Magic Wand menu')
-            chosen = re.sub(
-                r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
-                "",
-                chosen,
-                flags=re.IGNORECASE,
-            ).strip()
+            # Strip trailing UI qualifiers only when 'panel' was absent (e.g. 'Window > Magic Wand menu')
+            if not had_panel_word:
+                chosen = re.sub(
+                    r"\s+(?:context\s+menus?|menus?|pane|options|dropdown|footer|bar|tab|controls?)$",
+                    "",
+                    chosen,
+                    flags=re.IGNORECASE,
+                ).strip()
             # Split compound panel lists on '/' and ','; split on 'and'/'or' ONLY when plural 'panels' was used
             # so singular proper panel names like '3D and Materials' stay intact.
             split_pat = r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+" if has_plural_panels else r"\s*/\s*|\s*,\s*"
@@ -2313,6 +2337,12 @@ def run_self_test() -> int:
             + "| --- | --- | --- | --- |\n"
             + "| `LR-0279` | Assisted Culling | panel | Library |\n"
             + "| `LR-0282` | Subject Focus | panel-option | Select section |\n"
+            + "| `LR-0291` | Auto Stack button | panel-option | Organize Results |\n\n"
+            + "## B03 Select and Mask workspace\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `PS-A-0549` | Select and Mask workspace | panel | Select > Select and Mask |\n"
+            + "| `PS-A-0581` | Decontaminate Colors | panel-option | Output Settings |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2344,6 +2374,13 @@ def run_self_test() -> int:
             "Folders > Volume information display",
             "Assisted Culling",
             "Assisted Culling > Subject Focus",
+            "Assisted Culling > Auto Stack button",
+            "Organize Results",
+            "Organize Results > Auto Stack button",
+            "Select and Mask workspace",
+            "Select and Mask workspace > Decontaminate Colors",
+            "Output Settings",
+            "Output Settings > Decontaminate Colors",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2380,11 +2417,40 @@ def run_self_test() -> int:
             "| `default` | `Folders` | `right` | 1 | 13 | 2 | 2 | `no` | `panel-menu` | `LR-0494` | `panel.folders.volume_info` | `Volume information display` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Assisted Culling` | `right` | 1 | 14 | 1 | 1 | `no` | `panel` | `LR-0279` | `panel.assisted_culling` | `Assisted Culling` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Assisted Culling` | `right` | 1 | 14 | 2 | 2 | `no` | `panel-menu` | `LR-0282` | `panel.assisted_culling.subject_focus` | `Subject Focus` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 15 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Assisted Culling` | `right` | 1 | 14 | 3 | 3 | `no` | `panel-menu` | `LR-0291` | `panel.assisted_culling.auto_stack` | `Auto Stack button` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 1 | 1 | `no` | `panel` | `PS-A-0549` | `panel.select_and_mask` | `Select and Mask workspace` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 16 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 16 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Placing LR-0291 (local 'Organize Results' group inside Assisted Culling) under 'Organize Results' as panel must FAIL!
+        moved_organize_as_panel = unchanged_sub_v31.replace(
+            "| `default` | `Assisted Culling` | `right` | 1 | 14 | 3 | 3 | `no` | `panel-menu` | `LR-0291` | `panel.assisted_culling.auto_stack` | `Auto Stack button` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Organize Results` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `null` | `panel.organize_results` | `Organize Results` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Organize Results` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `LR-0291` | `panel.assisted_culling.auto_stack` | `Auto Stack button` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_organize_as_panel, inv_text=subpath_inv)
+        check_case(
+            "cross-version-local-group-as-panel-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "LR-0291" in e for e in errs),
+            f"errs={errs}",
+        )
+
+        # Placing PS-A-0581 (local 'Output Settings' group inside Select and Mask workspace) under 'Output Settings' must FAIL!
+        moved_output_as_panel = unchanged_sub_v31.replace(
+            "| `default` | `Select and Mask workspace` | `right` | 1 | 15 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Output Settings` | `right` | 1 | 17 | 1 | 1 | `no` | `panel` | `null` | `panel.output_settings` | `Output Settings` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Output Settings` | `right` | 1 | 17 | 2 | 2 | `no` | `panel-menu` | `PS-A-0581` | `panel.select_and_mask.decontaminate` | `Decontaminate Colors` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_output_as_panel, inv_text=subpath_inv)
+        check_case(
+            "cross-version-workspace-subgroup-as-panel-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "PS-A-0581" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Moving LR-0282 (Assisted Culling's Select section) to Metadata under same-in-31.0 must FAIL!
         moved_cull_to_meta = unchanged_sub_v31.replace(
