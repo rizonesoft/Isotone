@@ -499,11 +499,6 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
             continue
         feature, kind, where = cols[1], cols[2], cols[3]
         kind_l = kind.lower()
-        if kind_l == "panel":
-            p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", feature).strip()
-            p_clean = re.sub(r"\s+panel\b.*$", "", p_clean, flags=re.IGNORECASE).strip()
-            if p_clean:
-                current_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
         expected = infer_expected_parts(kind, where)
         if kind_l in SURFACE_KINDS or expected:
             if not expected:
@@ -552,8 +547,9 @@ CONTAINER_BREADCRUMB_PREFIXES = {
     "file", "edit", "object", "filter", "select", "view", "help", "layer",
     "type", "effect", "image", "application bar",
 }
-NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | {
-    "panel", "panels", "menu", "menus", "options", "toolbar", "shortcuts", "dialog", "preferences",
+GENERIC_PANEL_WORDS = {"panel", "panels", "menu", "menus", "window", "options"}
+NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | GENERIC_PANEL_WORDS | {
+    "toolbar", "shortcuts", "dialog", "preferences",
 }
 
 
@@ -603,10 +599,14 @@ def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: st
             target_set = explicit_out if is_explicit else implicit_out
             for piece in re.split(split_pat, chosen, flags=re.IGNORECASE):
                 p = re.sub(r"\s+", " ", piece).strip().lower()
-                if not p or p in NON_PANEL_LOCATION_WORDS:
+                if not p:
                     continue
-                if not is_explicit and re.search(r"\bsection$", p):
-                    continue
+                if is_explicit:
+                    if p in GENERIC_PANEL_WORDS:
+                        continue
+                else:
+                    if p in NON_PANEL_LOCATION_WORDS or re.search(r"\bsection$", p):
+                        continue
                 target_set.add(p)
     if explicit_out:
         return explicit_out
@@ -2266,7 +2266,13 @@ def run_self_test() -> int:
             + "| `LR-0383` | Metadata panel | panel | Library right |\n"
             + "| `LR-0386` | Metadata panel view EXIF | panel-option | View menu |\n"
             + "| `LR-0398` | Field Filename | panel-option | File section |\n"
-            + "| `LR-0402` | Field Title | panel-option | Basic |\n"
+            + "| `LR-0402` | Field Title | panel-option | Basic |\n\n"
+            + "## Slideshow module\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `LR-1163` | Text style presets | panel-option | Type panel |\n"
+            + "| `LR-1179` | Collections in Slideshow | panel | Slideshow left |\n"
+            + "| `LR-1183` | Layout guides and margins | panel-option | Layout |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2285,6 +2291,12 @@ def run_self_test() -> int:
             "Metadata > Field Title",
             "Basic",
             "Basic > Field Title",
+            "Type",
+            "Type > Text style presets",
+            "Layers > Text style presets",
+            "Collections in Slideshow",
+            "Layout",
+            "Layout > guides and margins",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2311,11 +2323,28 @@ def run_self_test() -> int:
             "| `default` | `Metadata` | `right` | 1 | 8 | 2 | 2 | `no` | `panel-menu` | `LR-0386` | `panel.metadata.exif` | `Metadata panel view EXIF` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Metadata` | `right` | 1 | 8 | 3 | 3 | `no` | `panel-menu` | `LR-0398` | `panel.metadata.filename` | `Field Filename` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Metadata` | `right` | 1 | 8 | 4 | 4 | `no` | `panel-menu` | `LR-0402` | `panel.metadata.title` | `Field Title` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 9 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Color Grading` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Type` | `right` | 1 | 9 | 1 | 1 | `no` | `panel` | `null` | `panel.type` | `Type` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Type` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-1163` | `panel.type.presets` | `Text style presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Collections in Slideshow` | `right` | 1 | 10 | 1 | 1 | `no` | `panel` | `LR-1179` | `panel.slideshow.collections` | `Collections in Slideshow` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Layout` | `right` | 1 | 11 | 1 | 1 | `no` | `panel` | `null` | `panel.slideshow.layout` | `Layout` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Layout` | `right` | 1 | 11 | 2 | 2 | `no` | `panel-menu` | `LR-1183` | `panel.slideshow.layout.guides` | `Layout guides and margins` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 12 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Color Grading` | `right` | 1 | 12 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
         rc, errs, _ = run_on(unchanged_sub_v31, inv_text=subpath_inv)
         check_case("cross-version-panel-subpath-and-window-menu-pass", rc == 0 and not errs, f"rc={rc} errs={errs}")
+
+        # Moving LR-1163 (explicitly in 'Type panel') to 'Layers' under same-in-31.0 must FAIL!
+        moved_type_to_layers = unchanged_sub_v31.replace(
+            "| `default` | `Type` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-1163` | `panel.type.presets` | `Text style presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+            "| `default` | `Layers` | `right` | 1 | 1 | 2 | 2 | `no` | `panel-menu` | `LR-1163` | `panel.type.presets` | `Text style presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
+        )
+        rc, errs, _ = run_on(moved_type_to_layers, inv_text=subpath_inv)
+        check_case(
+            "cross-version-type-panel-move-fails",
+            rc == 1 and any("unreconciled-version-change" in e and "LR-1163" in e for e in errs),
+            f"errs={errs}",
+        )
 
         # Moving LR-0402 (Metadata panel's local 'Basic' group) to the distinct 'Basic' panel under same-in-31.0 must FAIL!
         moved_title_to_basic = unchanged_sub_v31.replace(
