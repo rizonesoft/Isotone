@@ -6445,13 +6445,13 @@ LAYOUT_MAP_BY_DOMAIN: dict[str, tuple[str, str, str]] = {
 }
 
 # Surface keywords and component specs that indicate a section builds or changes
-# a menu, tool rail/toolbar/tool strip, options/property bar, panel, or dialog.
-# Citing `shell-layout.md` alone (for example a viewport/canvas section) does not
-# trigger the rule.
+# a menu, tool rail/toolbar/tool strip, options/property bar, panel, dialog, or
+# Preferences page. Citing `shell-layout.md` alone (for example a viewport/canvas
+# section) does not trigger the rule.
 LAYOUT_SURFACE_RE = re.compile(
     r"(?:"
     r"\b(?:menu[\s-]+bars?|every\s+menu|[a-z]+\s+menus?|menus|tool[\s-]+rails?|toolbars?|"
-    r"tool[\s-]+strips?|options[\s-]+bars?|property[\s-]+bars?|panels?|dialogs?)\b"
+    r"tool[\s-]+strips?|options[\s-]+bars?|property[\s-]+bars?|panels?|dialogs?|preferences)\b"
     r"|docs/design/components/(?:Menu|Dialog|Panel|ToolRail|Toolbar|OptionsBar)/"
     r")",
     re.IGNORECASE,
@@ -13810,6 +13810,138 @@ Opus outage: sign-off rung unreachable, failed over to Sol.
                 encoding="utf-8",
             )
             check("layout-map: Tinctura panel passes once tinctura.md is cited", _lm_findings(), [])
+
+            # 6) Preferences page (D04 T13 §11 shape): triggers when albumen.md exists without citation and clears when cited
+            alb_file.write_text(
+                _lm_doc(
+                    "04-albumen", "albumen-ui",
+                    ["| 1 | §1 | File Handling GDAL preferences | D01 T13 §5 | [ ] |"],
+                    [
+                        _lm_sec(
+                            1, "GDAL Preferences",
+                            "**Fidelity:** Albumen File Handling preferences, the GDAL group.",
+                            _lm_base_design,
+                            extra="**Treatment:** a GDAL group on the File Handling page with Browse and Detect.",
+                        ),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Albumen Preferences page passes before albumen.md exists", _lm_findings(), [])
+            alb_map = lmroot / "docs" / "design" / "layout-maps" / "albumen.md"
+            alb_map.write_text("# Albumen Layout Map\n", encoding="utf-8")
+            f_pref = _lm_findings()
+            check(
+                "layout-map: Albumen Preferences page fails when albumen.md exists without citation",
+                (len(f_pref), any("TODO-01-albumen.md" in m and ": §1 " in m and "albumen.md" in m for _, m in f_pref)),
+                (1, True),
+            )
+            _alb_cite = "**Design:** docs/design/components/Button/README.md, docs/design/layout-maps/albumen.md -- states: all in spec -- themes: all four -- density: both"
+            alb_file.write_text(
+                _lm_doc(
+                    "04-albumen", "albumen-ui",
+                    ["| 1 | §1 | File Handling GDAL preferences | D01 T13 §5 | [ ] |"],
+                    [
+                        _lm_sec(
+                            1, "GDAL Preferences",
+                            "**Fidelity:** Albumen File Handling preferences, the GDAL group.",
+                            _alb_cite,
+                            extra="**Treatment:** a GDAL group on the File Handling page with Browse and Detect.",
+                        ),
+                    ],
+                ),
+                encoding="utf-8",
+            )
+            check("layout-map: Albumen Preferences page passes once albumen.md is cited", _lm_findings(), [])
+
+            # 7) End-to-end cmd_validate CLI lifecycle: exit 0 -> exit 1 (naming both menu §1 and dialog §2) -> exit 0
+            cli_root = root / "layout-map-cli-fixture"
+            cli_todo = cli_root / "todo"
+            cli_skills = cli_root / "skills"
+            cli_skills.mkdir(parents=True)
+            for _d in ("01-core", "02-stilus"):
+                (cli_todo / _d).mkdir(parents=True)
+            (cli_root / "docs" / "design" / "components" / "Button").mkdir(parents=True)
+            (cli_root / "docs" / "design" / "components" / "Button" / "README.md").write_text("# Button\n", encoding="utf-8")
+            (cli_root / "docs" / "design" / "layout-maps").mkdir(parents=True)
+            (cli_root / "docs" / "design" / "layout-maps" / "README.md").write_text("# Layout Maps\n", encoding="utf-8")
+            (cli_todo / "TODO-00-INDEX.md").write_text(
+                "# TODO Index\n\n| Domain | Purpose |\n| --- | --- |\n"
+                "| [01-core](./01-core/INDEX.md) | Core |\n"
+                "| [02-stilus](./02-stilus/INDEX.md) | Stilus |\n",
+                encoding="utf-8",
+            )
+            (cli_todo / "01-core" / "INDEX.md").write_text("# 01 Core\n\n- [TODO-13](./TODO-13-layout-maps.md)\n", encoding="utf-8")
+            (cli_todo / "02-stilus" / "INDEX.md").write_text("# 02 Stilus\n\n- [TODO-01](./TODO-01-stilus.md)\n", encoding="utf-8")
+            (cli_todo / "implementation-plan.md").write_text(
+                "# Implementation Plan\n\n## Phase 1: Test\n\n"
+                "| Done | Ref | Deliverable | Depends On |\n| :---: | --- | --- | --- |\n"
+                "| [ ] | D01 T13 §3 | Stilus map | -- |\n"
+                "| [ ] | D02 T01 §1 | Menu bar | D01 T13 §3 |\n"
+                "| [ ] | D02 T01 §2 | Export dialog | §1 |\n",
+                encoding="utf-8",
+            )
+            (cli_todo / "01-core" / "TODO-13-layout-maps.md").write_text(
+                "---\nschema_version: 1\nid: core-layout-maps\ndomain: 01-core\nstatus: active\n"
+                "title: \"Layout Maps\"\nlast_updated: 2026-12-01\n---\n\n# Layout Maps\n\n"
+                "## Outcome\n\n**Adjacency:** all=not-applicable (test fixture)\n\n"
+                "## Implementation Order\n\n| Step | Section | Deliverable | Depends on | Status |\n"
+                "| --- | --- | --- | --- | --- |\n| 1 | §3 | Stilus map | -- | [ ] |\n\n"
+                "## 3. Stilus Map\n\n**Fidelity:** no surface of its own -- map spec. -> XREF: D02 T01 §1\n"
+                "- [ ] Build item 3\n- [ ] Commit: `\"fix: item 3\"`\n\n**Test checkpoint:** `true`\n",
+                encoding="utf-8",
+            )
+            cli_stilus = cli_todo / "02-stilus" / "TODO-01-stilus.md"
+
+            def _write_cli_stilus(design_line: str) -> None:
+                cli_stilus.write_text(
+                    "---\nschema_version: 1\nid: stilus-ui\ndomain: 02-stilus\nstatus: active\n"
+                    "title: \"Stilus UI\"\nlast_updated: 2026-12-01\n---\n\n# Stilus UI\n\n"
+                    "## Outcome\n\n**Adjacency:** all=not-applicable (test fixture)\n\n"
+                    "## Implementation Order\n\n| Step | Section | Deliverable | Depends on | Status |\n"
+                    "| --- | --- | --- | --- | --- |\n"
+                    "| 1 | §1 | Menu bar | D01 T13 §3 | [ ] |\n"
+                    "| 2 | §2 | Export dialog | §1 | [ ] |\n\n"
+                    f"## 1. Menu Bar\n\n**Fidelity:** Stilus menu bar. -> XREF: D01 T13 §3\n{design_line}\n"
+                    "**Job:** menu commands.\n**Treatment:** top menu bar.\n**Chrome:** Menu.\n"
+                    "- [ ] Build item 1\n- [ ] Commit: `\"fix: item 1\"`\n\n**Test checkpoint:** `true`\n\n"
+                    f"## 2. Export Dialog\n\n**Fidelity:** Stilus Export dialog.\n{design_line}\n"
+                    "**Job:** export file.\n**Treatment:** modal dialog.\n**Chrome:** Dialog.\n"
+                    "- [ ] Build item 2\n- [ ] Commit: `\"fix: item 2\"`\n\n**Test checkpoint:** `true`\n",
+                    encoding="utf-8",
+                )
+
+            def _run_cli_validate() -> tuple[int, str]:
+                buf = _io.StringIO()
+                with _ctx.redirect_stdout(buf), _ctx.redirect_stderr(_io.StringIO()):
+                    rc = cmd_validate(argparse.Namespace())
+                return rc, buf.getvalue()
+
+            saved_cli_skills = SKILLS_DIR
+            TODO_DIR, PLAN, SKILLS_DIR = cli_todo, cli_todo / "implementation-plan.md", cli_skills
+            try:
+                _write_cli_stilus(_lm_base_design)
+                rc_pre, out_pre = _run_cli_validate()
+                check("layout-map CLI: cmd_validate exits 0 before stilus.md exists",
+                      (rc_pre, "0 fatal" in out_pre), (0, True))
+                (cli_root / "docs" / "design" / "layout-maps" / "stilus.md").write_text("# Stilus\n", encoding="utf-8")
+                rc_fail, out_fail = _run_cli_validate()
+                check(
+                    "layout-map CLI: cmd_validate exits 1 and names BOTH menu (§1) and dialog (§2) when uncited",
+                    (
+                        rc_fail,
+                        "FATAL" in out_fail and ": §1 " in out_fail and "stilus.md" in out_fail,
+                        "FATAL" in out_fail and ": §2 " in out_fail and "stilus.md" in out_fail,
+                    ),
+                    (1, True, True),
+                )
+                _write_cli_stilus(_right_cite)
+                rc_ok, out_ok = _run_cli_validate()
+                check("layout-map CLI: cmd_validate exits 0 once both menu and dialog cite stilus.md",
+                      (rc_ok, "0 fatal" in out_ok), (0, True))
+            finally:
+                SKILLS_DIR = saved_cli_skills
+                __import__("shutil").rmtree(cli_root, ignore_errors=True)
         finally:
             globals()["_design_baseline_committed_text"] = _real_lm_committed
             TODO_DIR, PLAN = saved_lm
