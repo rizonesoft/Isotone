@@ -189,6 +189,7 @@ class InventoryRow:
     kind: str
     where: str
     expected_parts: set[str]
+    parent_panel: str = ""
 
 
 @dataclass
@@ -477,8 +478,17 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
     rows: dict[str, InventoryRow] = {}
     if not path.exists():
         return rows
+    current_panel_ctx = ""
     for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
+        if s.startswith("##"):
+            current_panel_ctx = ""
+            h_txt = re.sub(r"^#+\s*", "", s).strip()
+            h_txt = re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", h_txt).strip()
+            hm = re.match(r"^(.+?)\s+panel\b", h_txt, flags=re.IGNORECASE)
+            if hm:
+                current_panel_ctx = re.sub(r"\s+", " ", hm.group(1)).strip().lower()
+            continue
         if not s.startswith("|"):
             continue
         cols = [strip_md(c) for c in split_pipe_row(s)]
@@ -488,16 +498,23 @@ def parse_inventory(path: Path) -> dict[str, InventoryRow]:
         if not re.match(r"^(?:PS-[AB]|AI|LR|CD|AF|GP|AC|IV)-\d{3,5}$", inv_id):
             continue
         feature, kind, where = cols[1], cols[2], cols[3]
+        kind_l = kind.lower()
+        if kind_l == "panel":
+            p_clean = re.sub(r"\s*\([^)]*\)\s*$", "", feature).strip()
+            p_clean = re.sub(r"\s+panel\b.*$", "", p_clean, flags=re.IGNORECASE).strip()
+            if p_clean:
+                current_panel_ctx = re.sub(r"\s+", " ", p_clean).lower()
         expected = infer_expected_parts(kind, where)
-        if kind.lower() in SURFACE_KINDS or expected:
+        if kind_l in SURFACE_KINDS or expected:
             if not expected:
                 expected = {"Menus", "Tools", "Options bar", "Panels", "Dialogs", "Shortcuts"}
             rows[inv_id] = InventoryRow(
                 inv_id=inv_id,
                 feature=feature,
-                kind=kind.lower(),
+                kind=kind_l,
                 where=where,
                 expected_parts=expected,
+                parent_panel=current_panel_ctx,
             )
     return rows
 
@@ -540,9 +557,10 @@ NON_PANEL_LOCATION_WORDS = CONTAINER_BREADCRUMB_PREFIXES | {
 }
 
 
-def extract_baseline_panel_names(where: str, feature: str = "") -> set[str]:
-    """Extract normalized complete parent panel name(s) from an inventory Where (and fallback Feature) string."""
-    out: set[str] = set()
+def extract_baseline_panel_names(where: str, feature: str = "", parent_panel: str = "") -> set[str]:
+    """Extract normalized complete parent panel name(s) from an inventory Where, owning panel context, and Feature."""
+    explicit_out: set[str] = set()
+    implicit_out: set[str] = set()
     raw = strip_md(where).strip()
     if raw:
         for alt in re.split(r"\s*;\s*|\s+/\s+", raw):
@@ -553,14 +571,17 @@ def extract_baseline_panel_names(where: str, feature: str = "") -> set[str]:
             if not crumbs:
                 continue
             chosen = ""
+            is_explicit = False
             # Prefer the first breadcrumb explicitly naming a panel (e.g. 'Transform panel > Shape Properties')
             for c in crumbs:
                 if re.search(r"\bpanels?\b", c, flags=re.IGNORECASE):
                     chosen = c
+                    is_explicit = True
                     break
             if not chosen:
                 if len(crumbs) >= 2 and crumbs[0].lower() in CONTAINER_BREADCRUMB_PREFIXES:
                     chosen = crumbs[1]
+                    is_explicit = True
                 else:
                     chosen = crumbs[0]
             has_plural_panels = bool(re.search(r"\bpanels\b", chosen, flags=re.IGNORECASE))
@@ -577,11 +598,22 @@ def extract_baseline_panel_names(where: str, feature: str = "") -> set[str]:
             # Split compound panel lists on '/' and ','; split on 'and'/'or' ONLY when plural 'panels' was used
             # so singular proper panel names like '3D and Materials' stay intact.
             split_pat = r"\s*/\s*|\s*,\s*|\s+(?:and|or)\s+" if has_plural_panels else r"\s*/\s*|\s*,\s*"
+            target_set = explicit_out if is_explicit else implicit_out
             for piece in re.split(split_pat, chosen, flags=re.IGNORECASE):
                 p = re.sub(r"\s+", " ", piece).strip().lower()
-                if p and p not in NON_PANEL_LOCATION_WORDS:
-                    out.add(p)
-    if not out and feature:
+                if not p or p in NON_PANEL_LOCATION_WORDS:
+                    continue
+                if not is_explicit and re.search(r"\bsection$", p):
+                    continue
+                target_set.add(p)
+    if explicit_out:
+        return explicit_out
+    out = set(implicit_out)
+    if parent_panel:
+        pp = re.sub(r"\s+", " ", parent_panel).strip().lower()
+        if pp and pp not in NON_PANEL_LOCATION_WORDS:
+            out.add(pp)
+    if feature:
         feat_m = re.match(r"^(.+?)\s+panel\b", strip_md(feature).strip(), flags=re.IGNORECASE)
         if feat_m:
             fp = re.sub(r"\s+", " ", feat_m.group(1)).strip().lower()
@@ -1280,7 +1312,7 @@ def validate_map(
                     if version_mismatch and baseline_note in ("same", f"same-in-{captured_ver}") and part != "Terminology":
                         if part == "Panels" and c.get("Item kind", "") != "panel":
                             panel_norm = normalize_label(ref_val)
-                            base_panels = extract_baseline_panel_names(inv_row.where, inv_row.feature)
+                            base_panels = extract_baseline_panel_names(inv_row.where, inv_row.feature, inv_row.parent_panel)
                             if panel_norm and base_panels and panel_norm not in base_panels:
                                 add(
                                     row.line,
@@ -2217,7 +2249,7 @@ def run_self_test() -> int:
             f"errs={errs}",
         )
 
-        # Unchanged verbatim pinned Illustrator & Lightroom panel-option records (AI-0010, AI-0179, AI-0390, AI-0499, AI-0660, LR-0386, LR-0781) must PASS cross-version validation
+        # Unchanged verbatim pinned Illustrator & Lightroom panel-option records (AI-0010, AI-0179, AI-0390, AI-0499, AI-0660, LR-0383/LR-0386/LR-0398, LR-0781) must PASS cross-version validation
         subpath_inv = (
             BASE_INVENTORY
             + "| `AI-0010` | Magic Wand options: Use All Layers | panel-option | Window > Magic Wand menu |\n"
@@ -2225,8 +2257,13 @@ def run_self_test() -> int:
             + "| `AI-0390` | Middle Eastern and South Asian composers and features | panel-option | Paragraph/Character panels |\n"
             + "| `AI-0499` | Gradient presets (30.0) | panel-option | Gradient panel dropdown |\n"
             + "| `AI-0660` | 3D Lighting: presets Standard, Diffuse, Top Left, Right | panel-option | 3D and Materials > Lighting |\n"
+            + "| `LR-0781` | Blending | panel-option | Develop > Color Grading |\n\n"
+            + "## Metadata panel and metadata operations\n\n"
+            + "| ID | Feature | Kind | Where |\n"
+            + "| --- | --- | --- | --- |\n"
+            + "| `LR-0383` | Metadata panel | panel | Library right |\n"
             + "| `LR-0386` | Metadata panel view EXIF | panel-option | View menu |\n"
-            + "| `LR-0781` | Blending | panel-option | Develop > Color Grading |\n"
+            + "| `LR-0398` | Field Filename | panel-option | File section |\n"
         )
         v31_sub_parts = dict(full_capture_parts)
         v31_sub_parts["Panels"] = list(full_capture_parts["Panels"]) + [
@@ -2241,6 +2278,7 @@ def run_self_test() -> int:
             "3D and Materials > 3D Lighting: presets Standard, Diffuse, Top Left, Right",
             "Metadata",
             "Metadata > panel view EXIF",
+            "Metadata > Field Filename",
             "Color Grading",
             "Color Grading > Blending",
         ]
@@ -2263,8 +2301,9 @@ def run_self_test() -> int:
             "| `default` | `Gradient` | `right` | 1 | 6 | 2 | 2 | `no` | `panel-menu` | `AI-0499` | `panel.gradient.presets` | `Gradient presets` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `3D and Materials` | `right` | 1 | 7 | 1 | 1 | `no` | `panel` | `null` | `panel.3d_materials` | `3D and Materials` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `3D and Materials` | `right` | 1 | 7 | 2 | 2 | `no` | `panel-menu` | `AI-0660` | `panel.3d_materials.lighting_presets` | `3D Lighting: presets Standard, Diffuse, Top Left, Right` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
-            "| `default` | `Metadata` | `right` | 1 | 8 | 1 | 1 | `no` | `panel` | `null` | `panel.metadata` | `Metadata` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Metadata` | `right` | 1 | 8 | 1 | 1 | `no` | `panel` | `LR-0383` | `panel.metadata` | `Metadata` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Metadata` | `right` | 1 | 8 | 2 | 2 | `no` | `panel-menu` | `LR-0386` | `panel.metadata.exif` | `Metadata panel view EXIF` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
+            "| `default` | `Metadata` | `right` | 1 | 8 | 3 | 3 | `no` | `panel-menu` | `LR-0398` | `panel.metadata.filename` | `Field Filename` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Color Grading` | `right` | 1 | 9 | 1 | 1 | `no` | `panel` | `null` | `panel.color_grading` | `Color Grading` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |\n"
             "| `default` | `Color Grading` | `right` | 1 | 9 | 2 | 2 | `no` | `panel-menu` | `LR-0781` | `panel.color_grading.blending` | `Blending` | `null` | `same` | `built` | `driven` | `same-in-31.0` |  |",
         )
