@@ -20,16 +20,16 @@ When the captured reference version differs from the pinned parity baseline (for
 - `same` (or `same-in-<ver>`): unchanged between the pinned parity baseline and the captured version.
 - `moved-in-<ver>`: still present in `<ver>` at a new path/order (recorded at its `<ver>` position with the baseline path noted).
 - `renamed-in-<ver>`: label-only rename by the reference vendor between baseline and `<ver>` (recorded with the captured label and baseline `Inventory id`, noting the former baseline label in `Notes`).
-- `removed-in-<ver>`: removed by the reference vendor in `<ver>`; kept in Isotone if our parity catalog schedules it, or marked `omitted` citing the parity catalog decision when Isotone excludes it too.
+- `removed-in-<ver>`: removed by the reference vendor in `<ver>`; kept in Isotone if our parity catalog schedules it, or marked `omitted` citing an operator decision or backlog entry (`B-NNN`) under the `Status: omitted` rule below.
 - `added-in-<ver>`: new in `<ver>` with no baseline inventory id (`Inventory id = null`).
 
-Example distinguishing a planned rename, a cloud omission, and a vendor-removed feature (verified against `docs/parity/gesso-parity.md`):
+Example distinguishing a planned rename, an operator-excluded cloud feature, and a backlog-deferred feature (verified against `docs/parity/gesso-parity.md` and `docs/parity/README.md`):
 
 | Ref order | Order | Ref path | Inventory id | Our id | Our label | Shortcut | Status | Availability | Source | Baseline note | Notes |
 | :---: | :---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 12 | 12 | `Filter > Neural Filters...` | `PS-B-0008` | `filter.ai_filters` | `AI Filters...` | `null` | `renamed` | `planned: D03 T19 §7` | `driven` | `same-in-28.0` | `glossary:neural-filters` (`IP-2054`) |
-| 13 | `null` | `File > Share for Review...` | `PS-B-1390` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `excluded:cloud` (operator decision 2026-09-26, Adobe Creative Cloud service) |
-| `null` | `null` | `Filter > 3D > Generate Bump Map` | `PS-B-0336` | `null` | `null` | `null` | `omitted` | `n/a` | `docs:https://helpx.adobe.com/photoshop/using/3d.html` | `removed-in-25.x` | `operator decision 2026-09-26` (`excluded:removed`, `IP-2356`; removed with Photoshop 3D in 2024) |
+| 13 | `null` | `File > Share for Review...` | `PS-B-1390` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `operator decision 2026-09-26` (`docs/parity/README.md:5`, cloud and collaboration stay excluded) |
+| 14 | `null` | `Window > Content Credentials` | `PS-B-0656` | `null` | `null` | `null` | `omitted` | `n/a` | `driven` | `same-in-28.0` | `B-047` (deferred to backlog; `docs/parity/gesso-parity.md:5`) |
 
 ## Status, availability, and field applicability
 
@@ -102,7 +102,7 @@ Worked two-context, tool-group, and multi-profile example (using the canonical p
 | `default` | `default` (implicit) | `Tools` | `Marquee` | `tool.marquee_ellipse` | `Elliptical Marquee` | `M` | Valid | Same tool group `Marquee` (Shift+M cycles) |
 | `default` | `illustrator` (default) | `Menus` | `Object > Transform > Transform Again` | `object.transform_again` | `Transform Again` | `Ctrl+D` | Valid | Default profile binding on the Menus row (`AI-0229`) |
 | `default` | `coreldraw` | `Shortcuts` | `Ctrl+D` | `edit.duplicate` | `Duplicate` | `Ctrl+D` | Valid | Alternative profile override in Part 7 `Shortcuts` |
-| `default` | `illustrator` (default) | `Tools` | `Shapes` | `tool.rectangle` | `Rectangle` | `M` | Valid | Default profile binding on the Tools row |
+| `default` | `illustrator` (default) | `Tools` | `Shape` | `tool.rectangle` | `Rectangle` | `M` | Valid | Default profile binding on the Tools row |
 | `default` | `coreldraw` | `Shortcuts` | `F6` | `tool.rectangle` | `Rectangle` | `F6` | Valid | Same command (`tool.rectangle`) rebound in Part 7 `Shortcuts` for CorelDRAW profile |
 | `develop` | `default` (implicit) | `Tools` | `Crop` | `tool.crop` | `Crop` | `Ctrl+S` | **Conflict** | Collides with inherited `common` `file.save` in `(develop, default)` |
 
