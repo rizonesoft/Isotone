@@ -471,24 +471,35 @@ TEST(Log, CountsStructuredErrorAndFatalRecords)
         EXPECT_EQ(torn_audit.matched, 1U);
     }
 
-    // Daily audit aggregates across rotated parts for the same app and date.
+    // Daily audit aggregates across all rotated parts for the same app and date.
     {
         const TempFolder rot_temp;
         auto config = config_for(rot_temp, clock);
         config.max_file_bytes = 300;
         Log log{std::move(config)};
-        log.write(LogLevel::Information, "First part filler {p}", {LogField{"p", std::string(40, 'a')}});
+        log.write(LogLevel::Error, "Error in first part {p}", {LogField{"p", std::string(40, 'a')}});
         log.write(LogLevel::Error, "Error in rotated second part");
         const auto part0 = rot_temp.path() / "logs" / "testapp-2026-11-13.log";
         const auto part1 = rot_temp.path() / "logs" / "testapp-2026-11-13.1.log";
         ASSERT_TRUE(std::filesystem::exists(part0));
         ASSERT_TRUE(std::filesystem::exists(part1));
-        EXPECT_EQ(count_log_records_at_or_above(part0, LogLevel::Error).matched, 0U);
+        EXPECT_EQ(count_log_records_at_or_above(part0, LogLevel::Error).matched, 1U);
         EXPECT_EQ(count_log_records_at_or_above(part1, LogLevel::Error).matched, 1U);
         const auto daily =
             count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error);
         EXPECT_TRUE(daily.ok());
-        EXPECT_EQ(daily.matched, 1U);
+        EXPECT_EQ(daily.matched, 2U);
+    }
+
+    // Direct JSONL string inspection works unambiguously on std::string from Log::to_json_line.
+    {
+        const LogEvent event{.time = std::chrono::floor<std::chrono::milliseconds>(kMorning),
+                             .level = LogLevel::Error,
+                             .message_template = "Direct",
+                             .fields = {}};
+        const auto direct = isotone::core::count_jsonl_records_at_or_above(Log::to_json_line(event), LogLevel::Error);
+        EXPECT_TRUE(direct.ok());
+        EXPECT_EQ(direct.matched, 1U);
     }
 }
 

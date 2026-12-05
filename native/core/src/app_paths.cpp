@@ -161,17 +161,4 @@ AppFolders resolve_app_folders(std::string_view app_name, const AppFolderSources
     return folders;
 }
 
-bool is_portable_mode(const AppFolderSources& sources)
-{
-    const auto marker = sources.executable_folder / kPortableMarker;
-    std::error_code error;
-    const auto marker_status = std::filesystem::status(marker, error);
-    if (error && marker_status.type() != std::filesystem::file_type::not_found)
-    {
-        throw Error{"std::filesystem::status", static_cast<std::uint32_t>(error.value()),
-                    "checking the portable marker " + detail::utf16_to_utf8(marker.native())};
-    }
-    return std::filesystem::is_regular_file(marker_status);
-}
-
 } // namespace isotone::core

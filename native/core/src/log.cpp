@@ -281,7 +281,8 @@ bool parse_file_name(std::string_view name, std::string_view prefix, FileKey& ke
     return true;
 }
 
-std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::string_view prefix)
+std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::string_view prefix,
+                                    std::error_code* out_error = nullptr)
 {
     std::vector<FileKey> files;
     std::error_code error;
@@ -294,6 +295,10 @@ std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::st
             key.path = it->path();
             files.push_back(std::move(key));
         }
+    }
+    if (out_error != nullptr)
+    {
+        *out_error = error;
     }
     std::ranges::sort(files, [](const FileKey& left, const FileKey& right) {
         return left.date != right.date ? left.date < right.date : left.part < right.part;
@@ -575,6 +580,13 @@ std::vector<LogEvent> Log::recent() const
     return {memory_.begin(), memory_.end()};
 }
 
+std::size_t Log::count_in_memory_at_or_above(LogLevel minimum_level) const noexcept
+{
+    const std::scoped_lock lock{mutex_};
+    return static_cast<std::size_t>(std::ranges::count_if(
+        memory_, [minimum_level](const LogEvent& event) { return event.level >= minimum_level; }));
+}
+
 std::uint64_t Log::failures() const noexcept
 {
     return failures_.load(std::memory_order_relaxed);
@@ -761,12 +773,10 @@ std::string Log::render(std::string_view message_template, std::span<const LogFi
 
 std::size_t count_log_records_at_or_above(const Log& log, LogLevel minimum_level)
 {
-    const auto events = log.recent();
-    return static_cast<std::size_t>(
-        std::ranges::count_if(events, [minimum_level](const LogEvent& event) { return event.level >= minimum_level; }));
+    return log.count_in_memory_at_or_above(minimum_level);
 }
 
-LogAuditCount count_log_records_at_or_above(std::string_view jsonl, LogLevel minimum_level)
+LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level)
 {
     LogAuditCount result;
     std::size_t start = 0;
@@ -786,30 +796,34 @@ LogAuditCount count_log_records_at_or_above(std::string_view jsonl, LogLevel min
 
 LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_file, LogLevel minimum_level)
 {
-    std::ifstream input{log_file, std::ios::binary};
-    if (!input.is_open())
+    const std::unique_ptr<void, HandleCloser> handle{
+        CreateFileW(log_file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (handle == nullptr || handle.get() == INVALID_HANDLE_VALUE)
     {
-        throw Error{"std::ifstream::open", static_cast<std::uint32_t>(errno),
-                    "opening " + detail::utf16_to_utf8(log_file.native())};
+        throw Error{"CreateFileW", GetLastError(), "opening " + detail::utf16_to_utf8(log_file.native())};
     }
 
     LogAuditCount result;
-    constexpr std::size_t kReadChunkBytes = 64ULL * 1024ULL;
+    constexpr DWORD kReadChunkBytes = 64U * 1024U;
     std::vector<char> chunk(kReadChunkBytes);
     std::string line;
     bool oversized = false;
 
-    while (input.read(chunk.data(), static_cast<std::streamsize>(chunk.size())) || input.gcount() > 0)
+    for (;;)
     {
-        const auto count = static_cast<std::size_t>(input.gcount());
-        consume_audit_chunk(std::string_view{chunk.data(), count}, line, oversized, minimum_level, result);
+        DWORD bytes_read = 0;
+        if (ReadFile(handle.get(), chunk.data(), kReadChunkBytes, &bytes_read, nullptr) == FALSE)
+        {
+            throw Error{"ReadFile", GetLastError(), "reading " + detail::utf16_to_utf8(log_file.native())};
+        }
+        if (bytes_read == 0)
+        {
+            break;
+        }
+        consume_audit_chunk(std::string_view{chunk.data(), bytes_read}, line, oversized, minimum_level, result);
     }
 
-    if (input.bad())
-    {
-        throw Error{"std::ifstream::read", static_cast<std::uint32_t>(errno),
-                    "reading " + detail::utf16_to_utf8(log_file.native())};
-    }
     if (oversized)
     {
         ++result.malformed_lines;
@@ -833,8 +847,15 @@ LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& fol
     }
     const std::string prefix = lowercase_ascii(app_name);
     const std::string date = std::format("{:%Y-%m-%d}", day);
+    std::error_code list_error;
+    const auto files = list_log_files(folder, prefix, &list_error);
+    if (list_error)
+    {
+        throw Error{"std::filesystem::directory_iterator", static_cast<std::uint32_t>(list_error.value()),
+                    "enumerating log folder " + detail::utf16_to_utf8(folder.native())};
+    }
     LogAuditCount total;
-    for (const FileKey& key : list_log_files(folder, prefix))
+    for (const FileKey& key : files)
     {
         if (key.date == date)
         {

@@ -123,6 +123,9 @@ class Log
     // The memory buffer, oldest first.
     [[nodiscard]] std::vector<LogEvent> recent() const;
 
+    // Counts events in the memory buffer whose severity is at or above minimum_level without copying them.
+    [[nodiscard]] std::size_t count_in_memory_at_or_above(LogLevel minimum_level) const noexcept;
+
     // How many file opens or writes have failed since the log was created.
     [[nodiscard]] std::uint64_t failures() const noexcept;
 
@@ -173,10 +176,10 @@ struct LogAuditCount
 // Parses every non-empty JSONL line in jsonl, inspecting only the top-level JSON "level" string field.
 // Damaged, truncated, non-object, unknown-level, or oversized (> kLogAuditMaxLineBytes) lines increment
 // malformed_lines without stopping the scan so later valid records are still counted. Never throws on bad input.
-[[nodiscard]] LogAuditCount count_log_records_at_or_above(std::string_view jsonl, LogLevel minimum_level);
+[[nodiscard]] LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level);
 
 // Reads one physical JSONL log file from disk and counts records whose top-level JSON "level" is at or above
-// minimum_level. Throws Error if the file cannot be opened or read.
+// minimum_level. Throws Error (with the Win32 error code) if the file cannot be opened or read.
 [[nodiscard]] LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_file,
                                                           LogLevel minimum_level);
 

@@ -23,9 +23,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     {
         std::memcpy(input.data(), data, size);
     }
-    const std::string_view view{input};
-    const auto errors = isotone::core::count_log_records_at_or_above(view, isotone::core::LogLevel::Error);
-    const auto fatals = isotone::core::count_log_records_at_or_above(view, isotone::core::LogLevel::Fatal);
+    const auto errors = isotone::core::count_jsonl_records_at_or_above(input, isotone::core::LogLevel::Error);
+    const auto fatals = isotone::core::count_jsonl_records_at_or_above(input, isotone::core::LogLevel::Fatal);
     if (fatals.matched > errors.matched || fatals.malformed_lines != errors.malformed_lines)
     {
         std::abort();
