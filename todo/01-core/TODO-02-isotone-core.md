@@ -91,6 +91,8 @@ track: C2
 
 ## 1. Suite App-Data Helpers and Structured Audit Log Checks
 
+> **Started:** 2026-12-05T22:40:00Z
+
 `D01 T27 §1` already shipped `isotone::core::AppFolders` and `isotone::core::Log` in `native/core/`. This section builds on them without duplication: it adds `AppFolders::suite()` for suite-wide shared data (`%LOCALAPPDATA%\Rizonesoft\Isotone\`, consumed across the suite by `SuiteSettings` in §2, `D01 T04 §1` color management, `D01 T05 §1` AI core, and `D01 T07 §1` develop presets) and adds structured JSON log severity-inspection helpers (`Log::count_at_or_above`) so every app and test can assert zero `"level":"Error"`/`"level":"Fatal"` records without text-grepping retired formats. Per `AGENTS.md`'s two-app sharing rule, `CommandRegistry` lives in Stilus (`D02 T02 §1`) first and promotes to `isotone::core` when Gesso becomes its second shipping app consumer in Phase 14 (`D00 T07 §16`). App-level startup log read-back belongs to each app's skeleton (`D02 T02 §1` for Stilus, `D00 T07 §16` for Gesso), so this section's proofs run standalone in `native/tests/core/`. This is non-feature core infrastructure, so it carries no `**Exceed:**` paragraph.
 
 **Fidelity:** no surface of its own (shared C++23 core service).
