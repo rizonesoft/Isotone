@@ -1,0 +1,3 @@
+{"time":"2026-11-13T05:44:35.123Z","level":"Information","template":"Started","message":"Started","fields":{}}
+{"time":"2026-11-13T05:44:36.000Z","level":"Error","template":"Failed","message":"Failed","fields":{"code":5}}
+{"time":"2026-11-13T05:44:37.000Z","level":"Fatal","template":"Crashed","message":"Crashed","fields":{}}

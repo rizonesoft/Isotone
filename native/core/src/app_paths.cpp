@@ -30,9 +30,12 @@ namespace
 
 // The publisher folder every app's data lives under (AGENTS.md: the publisher users see is Rizonesoft).
 constexpr std::wstring_view kPublisherFolder{L"Rizonesoft"};
+constexpr std::wstring_view kSuiteFolder{L"Isotone"};
 constexpr std::wstring_view kLogsFolder{L"logs"};
 constexpr std::wstring_view kSettingsFolder{L"settings"};
 constexpr std::wstring_view kRecoveryFolder{L"recovery"};
+constexpr std::wstring_view kCachesFolder{L"caches"};
+constexpr std::wstring_view kPresetsFolder{L"presets"};
 // GetModuleFileNameW reports truncation by filling the buffer; long paths can reach 32,767 UTF-16 units.
 constexpr std::size_t kMaxPathUnits = 32'768;
 
@@ -73,6 +76,19 @@ void create_folder(const std::filesystem::path& folder)
     }
 }
 
+bool is_portable_mode(const AppFolderSources& sources)
+{
+    const auto marker = sources.executable_folder / kPortableMarker;
+    std::error_code error;
+    const auto marker_status = std::filesystem::status(marker, error);
+    if (error && marker_status.type() != std::filesystem::file_type::not_found)
+    {
+        throw Error{"std::filesystem::status", static_cast<std::uint32_t>(error.value()),
+                    "checking the portable marker " + detail::utf16_to_utf8(marker.native())};
+    }
+    return std::filesystem::is_regular_file(marker_status);
+}
+
 } // namespace
 
 AppFolderSources AppFolderSources::from_windows()
@@ -100,19 +116,33 @@ AppFolderSources AppFolderSources::from_windows()
     return sources;
 }
 
+SuiteFolders AppFolders::suite(const AppFolderSources& sources)
+{
+    SuiteFolders folders;
+    folders.portable = is_portable_mode(sources);
+    if (folders.portable)
+    {
+        folders.root = sources.executable_folder / kSuiteFolder;
+    }
+    else
+    {
+        folders.root = sources.local_app_data / kPublisherFolder / kSuiteFolder;
+    }
+    folders.settings = folders.root / kSettingsFolder;
+    folders.caches = folders.root / kCachesFolder;
+    folders.presets = folders.root / kPresetsFolder;
+    for (const auto* folder : {&folders.root, &folders.settings, &folders.caches, &folders.presets})
+    {
+        create_folder(*folder);
+    }
+    return folders;
+}
+
 AppFolders resolve_app_folders(std::string_view app_name, const AppFolderSources& sources)
 {
     check_app_name(app_name);
     AppFolders folders;
-    const auto marker = sources.executable_folder / kPortableMarker;
-    std::error_code error;
-    const auto marker_status = std::filesystem::status(marker, error);
-    if (error && marker_status.type() != std::filesystem::file_type::not_found)
-    {
-        throw Error{"std::filesystem::status", static_cast<std::uint32_t>(error.value()),
-                    "checking the portable marker " + detail::utf16_to_utf8(marker.native())};
-    }
-    folders.portable = std::filesystem::is_regular_file(marker_status);
+    folders.portable = is_portable_mode(sources);
     if (folders.portable)
     {
         folders.root = sources.executable_folder;
@@ -129,6 +159,19 @@ AppFolders resolve_app_folders(std::string_view app_name, const AppFolderSources
         create_folder(*folder);
     }
     return folders;
+}
+
+bool is_portable_mode(const AppFolderSources& sources)
+{
+    const auto marker = sources.executable_folder / kPortableMarker;
+    std::error_code error;
+    const auto marker_status = std::filesystem::status(marker, error);
+    if (error && marker_status.type() != std::filesystem::file_type::not_found)
+    {
+        throw Error{"std::filesystem::status", static_cast<std::uint32_t>(error.value()),
+                    "checking the portable marker " + detail::utf16_to_utf8(marker.native())};
+    }
+    return std::filesystem::is_regular_file(marker_status);
 }
 
 } // namespace isotone::core

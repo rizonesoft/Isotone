@@ -131,4 +131,62 @@ TEST(AppPaths, UnreadableMarkerIsReported)
     EXPECT_FALSE(std::filesystem::exists(temp.path() / "Rizonesoft"));
 }
 
+TEST(AppPaths, SuiteFolderResolvesPerUserAndPortable)
+{
+    const TempFolder temp;
+    const AppFolderSources sources{.local_app_data = temp.path() / "local", .executable_folder = temp.path() / "app"};
+    std::filesystem::create_directories(sources.executable_folder);
+
+    const auto per_user = isotone::core::AppFolders::suite(sources);
+    EXPECT_FALSE(per_user.portable);
+    EXPECT_EQ(per_user.root, temp.path() / "local" / "Rizonesoft" / "Isotone");
+    EXPECT_EQ(per_user.settings, per_user.root / "settings");
+    EXPECT_EQ(per_user.caches, per_user.root / "caches");
+    EXPECT_EQ(per_user.presets, per_user.root / "presets");
+    for (const auto& folder : {per_user.root, per_user.settings, per_user.caches, per_user.presets})
+    {
+        EXPECT_TRUE(std::filesystem::is_directory(folder)) << folder;
+    }
+
+    touch(sources.executable_folder / isotone::core::kPortableMarker);
+    const auto portable = isotone::core::AppFolders::suite(sources);
+    EXPECT_TRUE(portable.portable);
+    EXPECT_EQ(portable.root, sources.executable_folder / "Isotone");
+    EXPECT_EQ(portable.settings, portable.root / "settings");
+    EXPECT_EQ(portable.caches, portable.root / "caches");
+    EXPECT_EQ(portable.presets, portable.root / "presets");
+    for (const auto& folder : {portable.root, portable.settings, portable.caches, portable.presets})
+    {
+        EXPECT_TRUE(std::filesystem::is_directory(folder)) << folder;
+    }
+
+    // A regular file occupying a child folder (presets) throws Error naming create_directories.
+    const TempFolder blocked_temp;
+    const AppFolderSources blocked_sources{.local_app_data = blocked_temp.path() / "local",
+                                           .executable_folder = blocked_temp.path() / "app"};
+    std::filesystem::create_directories(blocked_sources.executable_folder);
+    const auto blocked_root = blocked_sources.local_app_data / "Rizonesoft" / "Isotone";
+    std::filesystem::create_directories(blocked_root);
+    touch(blocked_root / "presets");
+    const auto blocked_error = error_from([&] { (void)isotone::core::AppFolders::suite(blocked_sources); });
+    if (!blocked_error.has_value())
+    {
+        ADD_FAILURE() << "a suite child folder under a regular file was created";
+        return;
+    }
+    EXPECT_EQ(blocked_error->call(), "std::filesystem::create_directories");
+    EXPECT_NE(blocked_error->code(), 0U);
+
+    // An uninspectable portable marker throws Error naming std::filesystem::status.
+    const AppFolderSources bad_marker{.local_app_data = blocked_temp.path() / "unused",
+                                      .executable_folder = LR"(\\.\CON)"};
+    const auto marker_error = error_from([&] { (void)isotone::core::AppFolders::suite(bad_marker); });
+    if (!marker_error.has_value())
+    {
+        ADD_FAILURE() << "an uninspectable portable marker was accepted";
+        return;
+    }
+    EXPECT_EQ(marker_error->call(), "std::filesystem::status");
+}
+
 } // namespace

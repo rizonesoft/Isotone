@@ -151,4 +151,40 @@ class Log
     bool needs_newline_ = false;
 };
 
+// Maximum bytes accepted for a single JSONL record during audit inspection (matches LogConfig::max_file_bytes default).
+inline constexpr std::size_t kLogAuditMaxLineBytes = 10ULL * 1024ULL * 1024ULL;
+
+// Result of inspecting structured JSONL log records at or above a severity threshold (D01 T02 §1).
+// A clean zero requires matched == 0 and malformed_lines == 0 (ok() == true).
+struct LogAuditCount
+{
+    std::size_t matched = 0;
+    std::size_t malformed_lines = 0;
+
+    [[nodiscard]] constexpr bool ok() const noexcept
+    {
+        return malformed_lines == 0;
+    }
+};
+
+// Counts events in the log's in-memory ring buffer whose severity is at or above minimum_level. Any thread.
+[[nodiscard]] std::size_t count_log_records_at_or_above(const Log& log, LogLevel minimum_level);
+
+// Parses every non-empty JSONL line in jsonl, inspecting only the top-level JSON "level" string field.
+// Damaged, truncated, non-object, unknown-level, or oversized (> kLogAuditMaxLineBytes) lines increment
+// malformed_lines without stopping the scan so later valid records are still counted. Never throws on bad input.
+[[nodiscard]] LogAuditCount count_log_records_at_or_above(std::string_view jsonl, LogLevel minimum_level);
+
+// Reads one physical JSONL log file from disk and counts records whose top-level JSON "level" is at or above
+// minimum_level. Throws Error if the file cannot be opened or read.
+[[nodiscard]] LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_file,
+                                                          LogLevel minimum_level);
+
+// Aggregates count_log_records_at_or_above across all retained parts (<app>-YYYY-MM-DD.log and
+// <app>-YYYY-MM-DD.<part>.log) for app_name on day inside folder. Throws Error if folder cannot be enumerated or
+// any part file cannot be read.
+[[nodiscard]] LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& folder,
+                                                              std::string_view app_name, std::chrono::sys_days day,
+                                                              LogLevel minimum_level);
+
 } // namespace isotone::core

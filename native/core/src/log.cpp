@@ -3,16 +3,20 @@
 
 #include "isotone/core/log.h"
 
+#include "isotone/core/error.h"
 #include "utf.h"
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -366,6 +370,113 @@ PartState open_part(const std::filesystem::path& path, std::uint64_t incoming_by
     return PartState::Opened;
 }
 
+std::optional<LogLevel> parse_log_level(std::string_view name) noexcept
+{
+    if (name == "Verbose")
+    {
+        return LogLevel::Verbose;
+    }
+    if (name == "Debug")
+    {
+        return LogLevel::Debug;
+    }
+    if (name == "Information")
+    {
+        return LogLevel::Information;
+    }
+    if (name == "Warning")
+    {
+        return LogLevel::Warning;
+    }
+    if (name == "Error")
+    {
+        return LogLevel::Error;
+    }
+    if (name == "Fatal")
+    {
+        return LogLevel::Fatal;
+    }
+    return std::nullopt;
+}
+
+void inspect_jsonl_line(std::string_view line, LogLevel minimum_level, LogAuditCount& result)
+{
+    if (!line.empty() && line.back() == '\r')
+    {
+        line.remove_suffix(1);
+    }
+    if (line.empty())
+    {
+        return;
+    }
+    if (line.size() > kLogAuditMaxLineBytes)
+    {
+        ++result.malformed_lines;
+        return;
+    }
+    const auto parsed = nlohmann::json::parse(line.begin(), line.end(), nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object())
+    {
+        ++result.malformed_lines;
+        return;
+    }
+    const auto level_it = parsed.find("level");
+    if (level_it == parsed.end() || !level_it->is_string())
+    {
+        ++result.malformed_lines;
+        return;
+    }
+    const auto level = parse_log_level(level_it->get_ref<const std::string&>());
+    if (!level.has_value())
+    {
+        ++result.malformed_lines;
+        return;
+    }
+    if (*level >= minimum_level)
+    {
+        ++result.matched;
+    }
+}
+
+void consume_audit_chunk(std::string_view view, std::string& line, bool& oversized, LogLevel minimum_level,
+                         LogAuditCount& result)
+{
+    std::size_t pos = 0;
+    while (pos < view.size())
+    {
+        const std::size_t newline = view.find('\n', pos);
+        const std::size_t end = newline == std::string_view::npos ? view.size() : newline;
+        const std::string_view piece = view.substr(pos, end - pos);
+        if (!oversized)
+        {
+            if (line.size() + piece.size() > kLogAuditMaxLineBytes + 1)
+            {
+                oversized = true;
+                line.clear();
+            }
+            else
+            {
+                line.append(piece);
+            }
+        }
+        if (newline == std::string_view::npos)
+        {
+            break;
+        }
+        if (oversized)
+        {
+            ++result.malformed_lines;
+            oversized = false;
+        }
+        else
+        {
+            inspect_jsonl_line(line, minimum_level, result);
+            line.clear();
+        }
+        pos = newline + 1;
+    }
+}
+
 } // namespace
 
 struct Log::File
@@ -646,6 +757,93 @@ std::string Log::render(std::string_view message_template, std::span<const LogFi
         ++index;
     }
     return out;
+}
+
+std::size_t count_log_records_at_or_above(const Log& log, LogLevel minimum_level)
+{
+    const auto events = log.recent();
+    return static_cast<std::size_t>(
+        std::ranges::count_if(events, [minimum_level](const LogEvent& event) { return event.level >= minimum_level; }));
+}
+
+LogAuditCount count_log_records_at_or_above(std::string_view jsonl, LogLevel minimum_level)
+{
+    LogAuditCount result;
+    std::size_t start = 0;
+    while (start < jsonl.size())
+    {
+        const std::size_t newline = jsonl.find('\n', start);
+        const std::size_t end = newline == std::string_view::npos ? jsonl.size() : newline;
+        inspect_jsonl_line(jsonl.substr(start, end - start), minimum_level, result);
+        if (newline == std::string_view::npos)
+        {
+            break;
+        }
+        start = newline + 1;
+    }
+    return result;
+}
+
+LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_file, LogLevel minimum_level)
+{
+    std::ifstream input{log_file, std::ios::binary};
+    if (!input.is_open())
+    {
+        throw Error{"std::ifstream::open", static_cast<std::uint32_t>(errno),
+                    "opening " + detail::utf16_to_utf8(log_file.native())};
+    }
+
+    LogAuditCount result;
+    constexpr std::size_t kReadChunkBytes = 64ULL * 1024ULL;
+    std::vector<char> chunk(kReadChunkBytes);
+    std::string line;
+    bool oversized = false;
+
+    while (input.read(chunk.data(), static_cast<std::streamsize>(chunk.size())) || input.gcount() > 0)
+    {
+        const auto count = static_cast<std::size_t>(input.gcount());
+        consume_audit_chunk(std::string_view{chunk.data(), count}, line, oversized, minimum_level, result);
+    }
+
+    if (input.bad())
+    {
+        throw Error{"std::ifstream::read", static_cast<std::uint32_t>(errno),
+                    "reading " + detail::utf16_to_utf8(log_file.native())};
+    }
+    if (oversized)
+    {
+        ++result.malformed_lines;
+    }
+    else if (!line.empty())
+    {
+        inspect_jsonl_line(line, minimum_level, result);
+    }
+    return result;
+}
+
+LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& folder, std::string_view app_name,
+                                                std::chrono::sys_days day, LogLevel minimum_level)
+{
+    std::error_code error;
+    if (!std::filesystem::is_directory(folder, error) || error)
+    {
+        throw Error{"std::filesystem::is_directory",
+                    static_cast<std::uint32_t>(error ? error.value() : ERROR_PATH_NOT_FOUND),
+                    "inspecting log folder " + detail::utf16_to_utf8(folder.native())};
+    }
+    const std::string prefix = lowercase_ascii(app_name);
+    const std::string date = std::format("{:%Y-%m-%d}", day);
+    LogAuditCount total;
+    for (const FileKey& key : list_log_files(folder, prefix))
+    {
+        if (key.date == date)
+        {
+            const LogAuditCount part = count_log_records_at_or_above(key.path, minimum_level);
+            total.matched += part.matched;
+            total.malformed_lines += part.malformed_lines;
+        }
+    }
+    return total;
 }
 
 } // namespace isotone::core

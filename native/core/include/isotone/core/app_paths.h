@@ -25,6 +25,17 @@ struct AppFolderSources
     [[nodiscard]] static AppFolderSources from_windows();
 };
 
+// The suite's shared folders: the data root and the settings, caches, and presets folders inside it (D01 T02 §1).
+struct SuiteFolders
+{
+    std::filesystem::path root;
+    std::filesystem::path settings;
+    std::filesystem::path caches;
+    std::filesystem::path presets;
+    // True when the root sits under the executable's folder because the portable marker sits there.
+    bool portable = false;
+};
+
 // An app's folders: the data root and the logs, settings, and recovery folders inside it (standards/shared.md).
 struct AppFolders
 {
@@ -34,6 +45,12 @@ struct AppFolders
     std::filesystem::path recovery;
     // True when the root is the executable's folder because the portable marker sits there.
     bool portable = false;
+
+    // Resolves the suite-wide shared folders: <local app data>\Rizonesoft\Isotone\, or <exe dir>\Isotone\ when
+    // kPortableMarker is a file beside the executable. Creates root, settings, caches, and presets if absent.
+    // Throws Error naming the failing call on an uninspectable portable marker or a folder that cannot be created.
+    // Any thread.
+    [[nodiscard]] static SuiteFolders suite(const AppFolderSources& sources);
 };
 
 // Resolves the folders for app_name (UTF-8, such as "Stilus": not empty, not "." or "..", no path separator,

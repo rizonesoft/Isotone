@@ -1,6 +1,7 @@
 // Copyright (C) 2025-2026 Rizonetech (Pty) Ltd. All rights reserved.
 // Licensed under the GNU General Public License v3.0 (GPL-3.0-or-later).
 
+#include "isotone/core/error.h"
 #include "isotone/core/log.h"
 #include "temp_folder.h"
 
@@ -397,6 +398,98 @@ TEST(Log, PartialWriteLeavesLaterRecordsReadable)
     EXPECT_FALSE(lines.at(0).ends_with("}}")) << "the torn record is a fragment";
     EXPECT_EQ(lines.at(1), Log::to_json_line(recent.at(1)));
     EXPECT_EQ(lines.at(2), Log::to_json_line(recent.at(2)));
+}
+
+TEST(Log, CountsStructuredErrorAndFatalRecords)
+{
+    using isotone::core::count_day_log_records_at_or_above;
+    using isotone::core::count_log_records_at_or_above;
+    using isotone::core::Error;
+
+    const TempFolder temp;
+    const TestClock clock{kMorning};
+    const auto log_file = temp.path() / "logs" / "testapp-2026-11-13.log";
+
+    // Clean empty file returns matched == 0, malformed_lines == 0 (ok() == true).
+    std::filesystem::create_directories(temp.path() / "logs");
+    {
+        std::ofstream empty{log_file, std::ios::binary};
+    }
+    const auto empty_audit = count_log_records_at_or_above(log_file, LogLevel::Error);
+    EXPECT_TRUE(empty_audit.ok());
+    EXPECT_EQ(empty_audit.matched, 0U);
+    EXPECT_EQ(empty_audit.malformed_lines, 0U);
+
+    // Unreadable / missing file throws Error rather than reporting a clean zero.
+    EXPECT_THROW((void)count_log_records_at_or_above(temp.path() / "logs" / "missing.log", LogLevel::Error), Error);
+
+    // Exact severity counting from both in-memory ring buffer and persisted disk file,
+    // including a lower-severity event whose message and fields contain nested "level":"Error"/"Fatal" text.
+    {
+        Log log{config_for(temp, clock)};
+        log.write(LogLevel::Information, R"(Ignored nested "level":"Error" and {level})",
+                  {LogField{"level", std::string{"Fatal"}}});
+        log.write(LogLevel::Warning, "Just a warning");
+        EXPECT_EQ(count_log_records_at_or_above(log, LogLevel::Error), 0U);
+        const auto before_disk = count_log_records_at_or_above(log_file, LogLevel::Error);
+        EXPECT_TRUE(before_disk.ok());
+        EXPECT_EQ(before_disk.matched, 0U);
+
+        log.write(LogLevel::Error, "Injected error");
+        EXPECT_EQ(count_log_records_at_or_above(log, LogLevel::Error), 1U);
+        EXPECT_EQ(count_log_records_at_or_above(log, LogLevel::Fatal), 0U);
+        const auto after_error_disk = count_log_records_at_or_above(log_file, LogLevel::Error);
+        EXPECT_TRUE(after_error_disk.ok());
+        EXPECT_EQ(after_error_disk.matched, 1U);
+
+        log.write(LogLevel::Fatal, "Injected fatal");
+        EXPECT_EQ(count_log_records_at_or_above(log, LogLevel::Error), 2U);
+        EXPECT_EQ(count_log_records_at_or_above(log, LogLevel::Fatal), 1U);
+        const auto after_fatal_disk = count_log_records_at_or_above(log_file, LogLevel::Error);
+        EXPECT_TRUE(after_fatal_disk.ok());
+        EXPECT_EQ(after_fatal_disk.matched, 2U);
+        const auto fatal_only_disk = count_log_records_at_or_above(log_file, LogLevel::Fatal);
+        EXPECT_TRUE(fatal_only_disk.ok());
+        EXPECT_EQ(fatal_only_disk.matched, 1U);
+    }
+
+    // Torn/partial JSON record followed by a valid Error reports malformed_lines == 1 AND matched == 1 (!ok()).
+    {
+        const TempFolder torn_temp;
+        auto config = config_for(torn_temp, clock);
+        bool failed_once = false;
+        config.file_writer = [&failed_once](void* file, std::string_view bytes) {
+            return torn_once(failed_once, file, bytes);
+        };
+        Log log{std::move(config)};
+        log.write(LogLevel::Information, "Torn record");
+        log.write(LogLevel::Error, "Valid error after torn record");
+        const auto torn_audit =
+            count_log_records_at_or_above(torn_temp.path() / "logs" / "testapp-2026-11-13.log", LogLevel::Error);
+        EXPECT_FALSE(torn_audit.ok());
+        EXPECT_EQ(torn_audit.malformed_lines, 1U);
+        EXPECT_EQ(torn_audit.matched, 1U);
+    }
+
+    // Daily audit aggregates across rotated parts for the same app and date.
+    {
+        const TempFolder rot_temp;
+        auto config = config_for(rot_temp, clock);
+        config.max_file_bytes = 300;
+        Log log{std::move(config)};
+        log.write(LogLevel::Information, "First part filler {p}", {LogField{"p", std::string(40, 'a')}});
+        log.write(LogLevel::Error, "Error in rotated second part");
+        const auto part0 = rot_temp.path() / "logs" / "testapp-2026-11-13.log";
+        const auto part1 = rot_temp.path() / "logs" / "testapp-2026-11-13.1.log";
+        ASSERT_TRUE(std::filesystem::exists(part0));
+        ASSERT_TRUE(std::filesystem::exists(part1));
+        EXPECT_EQ(count_log_records_at_or_above(part0, LogLevel::Error).matched, 0U);
+        EXPECT_EQ(count_log_records_at_or_above(part1, LogLevel::Error).matched, 1U);
+        const auto daily =
+            count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error);
+        EXPECT_TRUE(daily.ok());
+        EXPECT_EQ(daily.matched, 1U);
+    }
 }
 
 } // namespace
