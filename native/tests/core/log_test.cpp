@@ -474,11 +474,13 @@ TEST(Log, CountsStructuredErrorAndFatalRecords)
     // Daily audit aggregates across all rotated parts for the same app and date.
     {
         const TempFolder rot_temp;
-        auto config = config_for(rot_temp, clock);
-        config.max_file_bytes = 300;
-        Log log{std::move(config)};
-        log.write(LogLevel::Error, "Error in first part {p}", {LogField{"p", std::string(40, 'a')}});
-        log.write(LogLevel::Error, "Error in rotated second part");
+        {
+            auto config = config_for(rot_temp, clock);
+            config.max_file_bytes = 300;
+            Log log{std::move(config)};
+            log.write(LogLevel::Error, "Error in first part {p}", {LogField{"p", std::string(40, 'a')}});
+            log.write(LogLevel::Error, "Error in rotated second part");
+        }
         const auto part0 = rot_temp.path() / "logs" / "testapp-2026-11-13.log";
         const auto part1 = rot_temp.path() / "logs" / "testapp-2026-11-13.1.log";
         ASSERT_TRUE(std::filesystem::exists(part0));
@@ -489,6 +491,28 @@ TEST(Log, CountsStructuredErrorAndFatalRecords)
             count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error);
         EXPECT_TRUE(daily.ok());
         EXPECT_EQ(daily.matched, 2U);
+
+        // Fail-closed daily audit + Win32 ERROR_SHARING_VIOLATION preservation: holding an exclusive handle on a
+        // matching part causes both single-file and daily audits to throw Error with ERROR_SHARING_VIOLATION.
+        HANDLE locked = CreateFileW(part1.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+        ASSERT_NE(locked, INVALID_HANDLE_VALUE);
+        auto check_sharing_violation = [](auto&& action) {
+            try
+            {
+                action();
+                ADD_FAILURE() << "expected Error with ERROR_SHARING_VIOLATION";
+            }
+            catch (const Error& err)
+            {
+                EXPECT_EQ(err.code(), static_cast<std::uint32_t>(ERROR_SHARING_VIOLATION));
+            }
+        };
+        check_sharing_violation([&] { (void)count_log_records_at_or_above(part1, LogLevel::Error); });
+        check_sharing_violation([&] {
+            (void)count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error);
+        });
+        CloseHandle(locked);
     }
 
     // Direct JSONL string inspection works unambiguously on std::string from Log::to_json_line,
