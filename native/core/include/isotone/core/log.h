@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -185,11 +186,18 @@ struct LogAuditCount
 [[nodiscard]] LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_file,
                                                           LogLevel minimum_level);
 
+// Test seams for count_day_log_records_at_or_above: production code leaves them empty.
+struct LogAuditSeams
+{
+    // Replaces directory_entry::is_regular_file(ec) during log folder enumeration when non-empty.
+    std::function<bool(const std::filesystem::directory_entry& entry, std::error_code& error)> is_regular_file;
+};
+
 // Aggregates count_log_records_at_or_above across all retained parts (<app>-YYYY-MM-DD.log and
 // <app>-YYYY-MM-DD.<part>.log) for app_name on day inside folder. Throws Error if folder cannot be enumerated or
 // any part file cannot be read.
 [[nodiscard]] LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& folder,
                                                               std::string_view app_name, std::chrono::sys_days day,
-                                                              LogLevel minimum_level);
+                                                              LogLevel minimum_level, const LogAuditSeams& seams = {});
 
 } // namespace isotone::core

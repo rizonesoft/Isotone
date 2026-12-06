@@ -513,6 +513,32 @@ TEST(Log, CountsStructuredErrorAndFatalRecords)
             (void)count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error);
         });
         CloseHandle(locked);
+
+        // Fail-closed directory-entry status error propagation: a per-entry is_regular_file(ec) failure on either
+        // the first or last matching part must propagate as Error instead of being cleared by it.increment(error).
+        auto check_entry_error = [&](const std::filesystem::path& failing_part) {
+            isotone::core::LogAuditSeams seams;
+            seams.is_regular_file = [&](const std::filesystem::directory_entry& entry, std::error_code& entry_error) {
+                if (entry.path() == failing_part)
+                {
+                    entry_error = std::error_code{ERROR_ACCESS_DENIED, std::system_category()};
+                    return false;
+                }
+                return entry.is_regular_file(entry_error);
+            };
+            try
+            {
+                (void)count_day_log_records_at_or_above(rot_temp.path() / "logs", "TestApp", kDay, LogLevel::Error,
+                                                        seams);
+                ADD_FAILURE() << "expected Error with ERROR_ACCESS_DENIED for " << failing_part.string();
+            }
+            catch (const Error& err)
+            {
+                EXPECT_EQ(err.code(), static_cast<std::uint32_t>(ERROR_ACCESS_DENIED));
+            }
+        };
+        check_entry_error(part0);
+        check_entry_error(part1);
     }
 
     // Direct JSONL string inspection works unambiguously on std::string from Log::to_json_line,

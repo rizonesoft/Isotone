@@ -282,7 +282,7 @@ bool parse_file_name(std::string_view name, std::string_view prefix, FileKey& ke
 }
 
 std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::string_view prefix,
-                                    std::error_code* out_error = nullptr)
+                                    std::error_code* out_error = nullptr, const LogAuditSeams* seams = nullptr)
 {
     std::vector<FileKey> files;
     std::error_code error;
@@ -295,7 +295,8 @@ std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::st
             continue;
         }
         std::error_code entry_error;
-        const bool is_file = it->is_regular_file(entry_error);
+        const bool is_file = (seams != nullptr && seams->is_regular_file) ? seams->is_regular_file(*it, entry_error)
+                                                                          : it->is_regular_file(entry_error);
         if (entry_error)
         {
             if (out_error != nullptr)
@@ -857,7 +858,8 @@ LogAuditCount count_log_records_at_or_above(const std::filesystem::path& log_fil
 }
 
 LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& folder, std::string_view app_name,
-                                                std::chrono::sys_days day, LogLevel minimum_level)
+                                                std::chrono::sys_days day, LogLevel minimum_level,
+                                                const LogAuditSeams& seams)
 {
     std::error_code error;
     if (!std::filesystem::is_directory(folder, error) || error)
@@ -869,7 +871,7 @@ LogAuditCount count_day_log_records_at_or_above(const std::filesystem::path& fol
     const std::string prefix = lowercase_ascii(app_name);
     const std::string date = std::format("{:%Y-%m-%d}", day);
     std::error_code list_error;
-    const auto files = list_log_files(folder, prefix, &list_error);
+    const auto files = list_log_files(folder, prefix, &list_error, &seams);
     if (list_error)
     {
         throw Error{"std::filesystem::directory_iterator", static_cast<std::uint32_t>(list_error.value()),
