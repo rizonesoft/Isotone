@@ -173,10 +173,12 @@ struct LogAuditCount
 // Counts events in the log's in-memory ring buffer whose severity is at or above minimum_level. Any thread.
 [[nodiscard]] std::size_t count_log_records_at_or_above(const Log& log, LogLevel minimum_level);
 
-// Parses every non-empty JSONL line in jsonl, inspecting only the top-level JSON "level" string field.
+// Parses every non-empty JSONL line in jsonl using the same chunked line-accumulation and oversized-line recovery
+// state machine as the disk reader, inspecting only the top-level JSON "level" string field.
 // Damaged, truncated, non-object, unknown-level, or oversized (> kLogAuditMaxLineBytes) lines increment
 // malformed_lines without stopping the scan so later valid records are still counted. Never throws on bad input.
-[[nodiscard]] LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level);
+[[nodiscard]] LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level,
+                                                            std::size_t chunk_bytes = 64ULL * 1024ULL);
 
 // Reads one physical JSONL log file from disk and counts records whose top-level JSON "level" is at or above
 // minimum_level. Throws Error (with the Win32 error code) if the file cannot be opened or read.

@@ -491,15 +491,27 @@ TEST(Log, CountsStructuredErrorAndFatalRecords)
         EXPECT_EQ(daily.matched, 2U);
     }
 
-    // Direct JSONL string inspection works unambiguously on std::string from Log::to_json_line.
+    // Direct JSONL string inspection works unambiguously on std::string from Log::to_json_line,
+    // and chunk-split oversized-line recovery yields 1 malformed line + 1 valid Error match.
     {
         const LogEvent event{.time = std::chrono::floor<std::chrono::milliseconds>(kMorning),
                              .level = LogLevel::Error,
                              .message_template = "Direct",
                              .fields = {}};
-        const auto direct = isotone::core::count_jsonl_records_at_or_above(Log::to_json_line(event), LogLevel::Error);
+        const std::string valid_error = Log::to_json_line(event);
+        const auto direct = isotone::core::count_jsonl_records_at_or_above(valid_error, LogLevel::Error);
         EXPECT_TRUE(direct.ok());
         EXPECT_EQ(direct.matched, 1U);
+
+        std::string oversized_then_error(isotone::core::kLogAuditMaxLineBytes + 32, 'x');
+        oversized_then_error.push_back('\n');
+        oversized_then_error += valid_error;
+        oversized_then_error.push_back('\n');
+        const auto split_audit =
+            isotone::core::count_jsonl_records_at_or_above(oversized_then_error, LogLevel::Error, 4096);
+        EXPECT_FALSE(split_audit.ok());
+        EXPECT_EQ(split_audit.malformed_lines, 1U);
+        EXPECT_EQ(split_audit.matched, 1U);
     }
 }
 

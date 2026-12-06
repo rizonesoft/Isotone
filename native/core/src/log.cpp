@@ -290,7 +290,22 @@ std::vector<FileKey> list_log_files(const std::filesystem::path& folder, std::st
     {
         FileKey key;
         const std::string name = detail::utf16_to_utf8(it->path().filename().native());
-        if (it->is_regular_file(error) && parse_file_name(name, prefix, key))
+        if (!parse_file_name(name, prefix, key))
+        {
+            continue;
+        }
+        std::error_code entry_error;
+        const bool is_file = it->is_regular_file(entry_error);
+        if (entry_error)
+        {
+            if (out_error != nullptr)
+            {
+                *out_error = entry_error;
+                return files;
+            }
+            continue;
+        }
+        if (is_file)
         {
             key.path = it->path();
             files.push_back(std::move(key));
@@ -776,20 +791,26 @@ std::size_t count_log_records_at_or_above(const Log& log, LogLevel minimum_level
     return log.count_in_memory_at_or_above(minimum_level);
 }
 
-LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level)
+LogAuditCount count_jsonl_records_at_or_above(std::string_view jsonl, LogLevel minimum_level, std::size_t chunk_bytes)
 {
     LogAuditCount result;
-    std::size_t start = 0;
-    while (start < jsonl.size())
+    const std::size_t step = chunk_bytes == 0 ? jsonl.size() : chunk_bytes;
+    std::string line;
+    bool oversized = false;
+    std::size_t offset = 0;
+    while (offset < jsonl.size())
     {
-        const std::size_t newline = jsonl.find('\n', start);
-        const std::size_t end = newline == std::string_view::npos ? jsonl.size() : newline;
-        inspect_jsonl_line(jsonl.substr(start, end - start), minimum_level, result);
-        if (newline == std::string_view::npos)
-        {
-            break;
-        }
-        start = newline + 1;
+        const std::size_t count = std::min(step, jsonl.size() - offset);
+        consume_audit_chunk(jsonl.substr(offset, count), line, oversized, minimum_level, result);
+        offset += count;
+    }
+    if (oversized)
+    {
+        ++result.malformed_lines;
+    }
+    else if (!line.empty())
+    {
+        inspect_jsonl_line(line, minimum_level, result);
     }
     return result;
 }
