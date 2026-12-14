@@ -392,7 +392,9 @@ SURFACE_GATED = {"round": ("design",)}
 STEP_KEYS = {"effort", "lenses", "effort_by_cli", "followup_effort_by_cli"}
 ROTATION_KEYS = {"plan", "completion", "rounds", "rotation", "escalation", "severity_stop_after"}
 THREE_PASS_KEYS = {"policy", "plan", "completion", "rounds", "reconciliation"}
-THREE_PASS_OPTIONAL = {"pass_cap", "no_progress_cap", "blocking", "lenses", "conditional"}
+THREE_PASS_OPTIONAL = {"pass_cap", "at_cap", "no_progress_cap", "recurrence_cap", "replan_cap", "blocking", "lenses",
+                       "conditional", "finding_classes", "threat_model", "plan_self_check", "done_when_check",
+                       "audit_rate"}
 CONDITIONAL_KEYS = {"lenses", "passes", "paths"}
 
 
